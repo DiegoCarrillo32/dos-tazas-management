@@ -60,6 +60,8 @@ export const orderSchema = z.object({
   origin_notes: z.string().optional().nullable(),
   company_name: z.string().optional().nullable(),
   partner_id: z.string().optional().nullable(),
+  // Optional on purpose: not every sale has a POS order behind it.
+  pos_reference: z.string().trim().max(100).optional().nullable(),
 })
 
 /**
@@ -113,6 +115,9 @@ export const settingsSchema = z.object({
   roasted_output_per_roast_grams: z.number().int('Whole grams only').min(1, 'Must be greater than 0'),
   labor_hourly_rate: z.number().min(0),
   roasts_per_hour: z.number().min(0.01, 'Must be greater than 0'),
+  cost_overhead_per_roast: z.number().min(0),
+  cost_grinding_per_kg: z.number().min(0),
+  grind_loss_percentage: z.number().min(0).max(99, 'Must be under 100'),
   usd_exchange_rate: z.number().positive('Must be greater than 0').nullable().optional(),
   worker_name: z.string().optional(),
 }).refine((data) => data.green_input_per_roast_grams <= data.roaster_capacity_grams, {

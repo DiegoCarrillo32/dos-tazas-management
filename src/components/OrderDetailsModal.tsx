@@ -277,6 +277,22 @@ export function OrderDetailsModal({
                   {settings?.currency_symbol || '$'}{(order.cost_breakdown?.labor ?? order.cost_breakdown?.roasting_time ?? 0).toFixed(2)}
                 </span>
               </div>
+              {order.cost_breakdown?.overhead != null && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">{t('order_cost_overhead')}:</span>
+                  <span className="font-bold text-foreground">
+                    {settings?.currency_symbol || '$'}{Number(order.cost_breakdown.overhead).toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {order.cost_breakdown?.grinding != null && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">{t('order_cost_grinding')}:</span>
+                  <span className="font-bold text-foreground">
+                    {settings?.currency_symbol || '$'}{Number(order.cost_breakdown.grinding).toFixed(2)}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-border pt-2.5 mt-2 flex justify-between items-center text-sm">
@@ -321,6 +337,13 @@ export function OrderDetailsModal({
             <div className="bg-card p-3 rounded-lg border border-border text-sm text-foreground italic">
               &quot;{order.origin_notes}&quot;
             </div>
+          </div>
+        )}
+
+        {order.pos_reference && (
+          <div className="flex justify-between text-sm">
+            <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">{t('order_form_pos_reference')}</span>
+            <span className="font-bold text-foreground">{order.pos_reference}</span>
           </div>
         )}
 

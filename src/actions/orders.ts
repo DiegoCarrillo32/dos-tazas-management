@@ -106,7 +106,8 @@ export const createOrder = authActionClient
     settings,
     costPerKg,
     costCurrency,
-    bagUnitCost
+    bagUnitCost,
+    preparationMethod: params.preparation_method
   })
 
   const { data, error } = await supabase
@@ -153,6 +154,7 @@ export const updateFulfillmentStatus = authActionClient
     .from('orders')
     .update({ fulfillment_status: status })
     .eq('id', orderId)
+    .is('deleted_at', null)
     .select()
     .single()
 
@@ -173,6 +175,7 @@ export const updatePaymentStatus = authActionClient
     .from('orders')
     .update({ payment_status: status })
     .eq('id', orderId)
+    .is('deleted_at', null)
     .select()
     .single()
 
@@ -192,13 +195,16 @@ export const updateOrder = authActionClient
   // 1. Fetch original order details to reconcile inventory
   const { data: oldOrder, error: fetchError } = await supabase
     .from('orders')
-    .select('inventory_id, amount_grams, bag_count, bag_type_id, raw_grams_used')
+    .select('inventory_id, amount_grams, bag_count, bag_type_id, raw_grams_used, preparation_method, deleted_at')
     .eq('id', orderId)
     .single()
 
   if (fetchError) {
     console.error('Error fetching old order details:', fetchError)
     throw new Error('Failed to retrieve original order details for inventory reconciliation.')
+  }
+  if (oldOrder.deleted_at) {
+    throw new Error('This order was deleted and can no longer be edited.')
   }
 
   if (params.customer_id === B2B_AUTO_CUSTOMER_ID) {
@@ -218,9 +224,11 @@ export const updateOrder = authActionClient
     finalAmountGrams !== oldOrder.amount_grams
   const finalBagCount = params.bag_count !== undefined ? params.bag_count : (oldOrder.bag_count ?? 1)
   const finalBagTypeId = params.bag_type_id !== undefined ? params.bag_type_id : oldOrder.bag_type_id
+  const finalPreparation = params.preparation_method !== undefined ? params.preparation_method : oldOrder.preparation_method
   const costRelevantChange = inventoryChanged ||
     Number(finalBagCount) !== Number(oldOrder.bag_count ?? 1) ||
-    finalBagTypeId !== oldOrder.bag_type_id
+    finalBagTypeId !== oldOrder.bag_type_id ||
+    finalPreparation !== oldOrder.preparation_method
 
   // 3. Recompute cost breakdown if cost-relevant fields changed
   const oldRawGrams = oldOrder.inventory_id && oldOrder.amount_grams
@@ -267,7 +275,8 @@ export const updateOrder = authActionClient
       settings,
       costPerKg,
       costCurrency,
-      bagUnitCost
+      bagUnitCost,
+      preparationMethod: finalPreparation
     })
 
     costUpdate = { total_cost: totalCost, cost_breakdown: costBreakdown, raw_grams_used: newRawGrams }
@@ -322,19 +331,24 @@ export const updateOrder = authActionClient
   return data
 })
 
+// Orders are never removed: a delete hides the order (deleted_at) and the
+// database keeps its full history in order_events.
 export const deleteOrder = authActionClient
-  .schema(z.object({ id: orderId }))
-  .action(async ({ parsedInput: { id: orderId }, ctx: { supabase } }) => {
+  .schema(z.object({ id: orderId, reason: z.string().trim().max(500).optional().nullable() }))
+  .action(async ({ parsedInput: { id: orderId, reason }, ctx: { supabase } }) => {
 
   const { data: oldOrder, error: fetchError } = await supabase
     .from('orders')
-    .select('inventory_id, amount_grams, raw_grams_used')
+    .select('inventory_id, amount_grams, raw_grams_used, deleted_at')
     .eq('id', orderId)
     .single()
 
   if (fetchError) {
     console.error('Error fetching old order details:', fetchError)
     throw new Error('Failed to retrieve order details for deletion.')
+  }
+  if (oldOrder.deleted_at) {
+    return { success: true }
   }
 
   // Give back the coffee this order consumed, and take it again if the
@@ -348,8 +362,9 @@ export const deleteOrder = authActionClient
 
   const { error } = await supabase
     .from('orders')
-    .delete()
+    .update({ deleted_at: new Date().toISOString(), delete_reason: reason || null })
     .eq('id', orderId)
+    .is('deleted_at', null)
 
   if (error) {
     console.error('Error deleting order:', error)

@@ -17,6 +17,9 @@ const DEFAULT_SETTINGS: Omit<UserSettingsRecord, 'id' | 'user_id' | 'updated_at'
   roasted_output_per_roast_grams: 760,
   labor_hourly_rate: 1600,
   roasts_per_hour: 3,
+  cost_overhead_per_roast: 0,
+  cost_grinding_per_kg: 0,
+  grind_loss_percentage: 0,
   usd_exchange_rate: null
 }
 
@@ -106,6 +109,9 @@ export const updateSettings = userAction(async function updateSettings(params: U
         roasted_output_per_roast_grams: params.roasted_output_per_roast_grams ?? 760,
         labor_hourly_rate: params.labor_hourly_rate ?? 1600,
         roasts_per_hour: params.roasts_per_hour ?? 3,
+        cost_overhead_per_roast: params.cost_overhead_per_roast ?? 0,
+        cost_grinding_per_kg: params.cost_grinding_per_kg ?? 0,
+        grind_loss_percentage: params.grind_loss_percentage ?? 0,
         usd_exchange_rate: params.usd_exchange_rate ?? null
       }])
       .select()

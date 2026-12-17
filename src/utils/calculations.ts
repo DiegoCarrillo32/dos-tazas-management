@@ -9,6 +9,8 @@ export interface CostCalculationParams {
   costCurrency?: string | null
   /** Cost of the bag type used for this order. Falls back to `settings.cost_per_bag` when not given. */
   bagUnitCost?: number | null
+  /** Order's preparation method. Anything but whole bean is ground: it adds grinding cost and grinding loss. */
+  preparationMethod?: string | null
 }
 
 export interface CostCalculationResult {
@@ -18,6 +20,8 @@ export interface CostCalculationResult {
   electricityCost: number
   fuelCost: number
   laborCost: number
+  overheadCost: number
+  grindingCost: number
   costBreakdown: CostBreakdown
   totalCost: number
   rawGramsUsed: number
@@ -64,6 +68,27 @@ export function calculateRawGrams(amountGrams: number, roastLossPercentage: numb
   return Math.ceil(amountGrams / lossRatio)
 }
 
+export const WHOLE_BEAN = 'Whole Bean'
+
+/** True when the order is ground (any preparation other than whole bean). */
+export function isGroundPreparation(preparationMethod: string | null | undefined): boolean {
+  return !!preparationMethod && preparationMethod !== WHOLE_BEAN
+}
+
+/**
+ * Roasted coffee needed to deliver `amountGrams`: ground orders lose some
+ * weight in the grinder, so they take a little more roasted coffee.
+ */
+export function roastedGramsNeeded(
+  amountGrams: number,
+  preparationMethod: string | null | undefined,
+  settings: Pick<UserSettingsRecord, 'grind_loss_percentage'>
+): number {
+  if (!isGroundPreparation(preparationMethod)) return amountGrams
+  const loss = Math.min(Math.max(Number(settings.grind_loss_percentage) || 0, 0), 99)
+  return amountGrams / (1 - loss / 100)
+}
+
 export const USD_SYMBOL = '$'
 
 /**
@@ -89,9 +114,11 @@ export function calculateOrderCosts({
   settings,
   costPerKg,
   costCurrency,
-  bagUnitCost
+  bagUnitCost,
+  preparationMethod
 }: CostCalculationParams): CostCalculationResult {
-  const rawGramsUsed = calculateRawGrams(amountGrams, roastLossPercentage(settings))
+  const roastedGrams = roastedGramsNeeded(amountGrams, preparationMethod, settings)
+  const rawGramsUsed = calculateRawGrams(roastedGrams, roastLossPercentage(settings))
 
   const coffeeCost = costPerKg
     ? Math.round((rawGramsUsed / 1000) * costPerKgInBusinessCurrency(Number(costPerKg), costCurrency, settings) * 100) / 100
@@ -102,7 +129,15 @@ export function calculateOrderCosts({
   const stickerCost = Math.round(bagCount * Number(settings.cost_per_sticker) * 100) / 100
   const electricityCost = Number(settings.cost_electricity_per_order)
   const fuelCost = Number(settings.cost_fuel_per_order)
-  const laborCost = Math.round(amountGrams * laborCostPerGram(settings) * 100) / 100
+  const laborCost = Math.round(roastedGrams * laborCostPerGram(settings) * 100) / 100
+  const roastedPerRoast = Number(settings.roasted_output_per_roast_grams)
+  // Per-roast costs (electricity, cleaning, depreciation, transport...) spread over each roast's yield.
+  const overheadCost = roastedPerRoast > 0
+    ? Math.round((roastedGrams / roastedPerRoast) * (Number(settings.cost_overhead_per_roast) || 0) * 100) / 100
+    : 0
+  const grindingCost = isGroundPreparation(preparationMethod)
+    ? Math.round((amountGrams / 1000) * (Number(settings.cost_grinding_per_kg) || 0) * 100) / 100
+    : 0
 
   const costBreakdown: CostBreakdown = {
     coffee: coffeeCost,
@@ -110,7 +145,9 @@ export function calculateOrderCosts({
     sticker: stickerCost,
     electricity: electricityCost,
     fuel: fuelCost,
-    labor: laborCost
+    labor: laborCost,
+    overhead: overheadCost,
+    grinding: grindingCost
   }
 
   const totalCost = Math.round(
@@ -124,6 +161,8 @@ export function calculateOrderCosts({
     electricityCost,
     fuelCost,
     laborCost,
+    overheadCost,
+    grindingCost,
     costBreakdown,
     totalCost,
     rawGramsUsed

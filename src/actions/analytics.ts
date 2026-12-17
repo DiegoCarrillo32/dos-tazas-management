@@ -133,7 +133,7 @@ async function fetchOrderRows(filters: AnalyticsFilters): Promise<AnalyticsOrder
   const supabase = await createClient()
   const rows = await fetchAll(
     () => applyAnalyticsFilters(
-      supabase.from('orders').select(ORDER_COLUMNS).order('order_date', { ascending: true }).order('id'),
+      supabase.from('orders').select(ORDER_COLUMNS).is('deleted_at', null).order('order_date', { ascending: true }).order('id'),
       filters
     ),
     'analytics orders'
@@ -147,6 +147,7 @@ async function fetchHistory(): Promise<AnalyticsHistoryRow[]> {
     () => supabase
       .from('orders')
       .select('customer_id, order_date, total_price, customers ( full_name )')
+      .is('deleted_at', null)
       .order('order_date', { ascending: true })
       .order('id'),
     'order history'

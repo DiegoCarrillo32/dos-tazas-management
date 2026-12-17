@@ -70,6 +70,7 @@ export async function GET(request: Request) {
     .from('orders')
     .select('*, customers(full_name, phone), inventory(item_name)')
     .in('partner_id', partnerIds)
+    .is('deleted_at', null)
     .order('order_date', { ascending: false })
 
   if (error) {

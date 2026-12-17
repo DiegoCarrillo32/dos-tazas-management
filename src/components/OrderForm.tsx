@@ -82,6 +82,7 @@ export function OrderForm({
           bag_type_id: initialData.bag_type_id || undefined,
           total_price: initialData.total_price || 0,
           origin_notes: initialData.origin_notes || "",
+          pos_reference: initialData.pos_reference || "",
           company_name: initialData.company_name || "",
           partner_id: initialData.partner_id || undefined,
         }
@@ -95,6 +96,7 @@ export function OrderForm({
           bag_type_id: undefined,
           total_price: 0,
           origin_notes: "",
+          pos_reference: "",
           company_name: "",
           partner_id: undefined,
         },
@@ -149,6 +151,7 @@ export function OrderForm({
       amount_grams: data.amount_grams,
       total_price: data.total_price,
       origin_notes: data.origin_notes || null,
+      pos_reference: data.pos_reference?.trim() || null,
       inventory_id: data.inventory_id || null,
       bag_count: data.bag_count,
       bag_type_id: data.bag_type_id || null,
@@ -487,6 +490,19 @@ export function OrderForm({
               className=""
             />
           </div>
+
+          {!isB2B && (
+            <div className="space-y-2">
+              <Label htmlFor="pos_reference" className="text-expresso">
+                {t('order_form_pos_reference')} <span className="text-xs text-expresso/50 font-normal ml-1">{t('order_form_optional')}</span>
+              </Label>
+              <Input
+                id="pos_reference"
+                placeholder={t('order_form_pos_reference_placeholder')}
+                {...register('pos_reference')}
+              />
+            </div>
+          )}
 
           {isB2B && (
             <div className="space-y-4 col-span-2 mt-2">

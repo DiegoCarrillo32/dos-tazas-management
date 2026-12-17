@@ -27,6 +27,7 @@ export async function GET() {
         item_name
       )
     `)
+    .is('deleted_at', null)
     .or('fulfillment_status.neq.delivered,payment_status.neq.paid')
     .order('order_date', { ascending: false })
 

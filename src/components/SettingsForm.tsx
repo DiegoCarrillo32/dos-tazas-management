@@ -44,6 +44,9 @@ export function SettingsForm({ initialData, userRole = 'roaster', workerName = '
       roasted_output_per_roast_grams: initialData.roasted_output_per_roast_grams ?? 760,
       labor_hourly_rate: initialData.labor_hourly_rate ?? 1600,
       roasts_per_hour: initialData.roasts_per_hour ?? 3,
+      cost_overhead_per_roast: initialData.cost_overhead_per_roast ?? 0,
+      cost_grinding_per_kg: initialData.cost_grinding_per_kg ?? 0,
+      grind_loss_percentage: initialData.grind_loss_percentage ?? 0,
       usd_exchange_rate: initialData.usd_exchange_rate ?? null,
       worker_name: workerName,
     }
@@ -86,6 +89,9 @@ export function SettingsForm({ initialData, userRole = 'roaster', workerName = '
             roasted_output_per_roast_grams: data.roasted_output_per_roast_grams,
             labor_hourly_rate: data.labor_hourly_rate,
             roasts_per_hour: data.roasts_per_hour,
+            cost_overhead_per_roast: data.cost_overhead_per_roast,
+            cost_grinding_per_kg: data.cost_grinding_per_kg,
+            grind_loss_percentage: data.grind_loss_percentage,
             usd_exchange_rate: data.usd_exchange_rate ?? null
           })
         }
@@ -409,7 +415,7 @@ export function SettingsForm({ initialData, userRole = 'roaster', workerName = '
                   <Input
                     id="roasts_per_hour"
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0.01"
                     {...register('roasts_per_hour', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
                     className="max-w-[150px]"
@@ -424,6 +430,68 @@ export function SettingsForm({ initialData, userRole = 'roaster', workerName = '
                   .replace('{perRoast}', liveLaborPerRoast.toFixed(2))
                   .replace('{perKg}', liveLaborPerKg.toFixed(2))}
               </p>
+            </div>
+          )}
+
+          {userRole !== 'worker' && (
+            <div className="border-t border-warm-roast/10 pt-6 mt-6">
+              <h3 className="text-lg font-heading text-expresso flex items-center gap-2">
+                <Coins className="h-5 w-5 text-warm-roast" />
+                {t('settings_overhead_title')}
+              </h3>
+              <p className="text-xs text-expresso/60 mb-4">{t('settings_overhead_subtitle')}</p>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="space-y-2">
+                  <Label htmlFor="cost_overhead_per_roast" className="text-expresso flex items-center gap-2">
+                    <Coins className="h-4 w-4 text-warm-roast" />
+                    {t('settings_cost_overhead_per_roast')}
+                  </Label>
+                  <Input
+                    id="cost_overhead_per_roast"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    {...register('cost_overhead_per_roast', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
+                    className="max-w-[150px]"
+                  />
+                  {errors.cost_overhead_per_roast && <p className="text-red-500 text-xs">{errors.cost_overhead_per_roast.message}</p>}
+                  <p className="text-xs text-expresso/60">{t('settings_cost_overhead_per_roast_hint')}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="cost_grinding_per_kg" className="text-expresso flex items-center gap-2">
+                    <Coins className="h-4 w-4 text-warm-roast" />
+                    {t('settings_cost_grinding_per_kg')}
+                  </Label>
+                  <Input
+                    id="cost_grinding_per_kg"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    {...register('cost_grinding_per_kg', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
+                    className="max-w-[150px]"
+                  />
+                  {errors.cost_grinding_per_kg && <p className="text-red-500 text-xs">{errors.cost_grinding_per_kg.message}</p>}
+                  <p className="text-xs text-expresso/60">{t('settings_cost_grinding_per_kg_hint')}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="grind_loss_percentage" className="text-expresso flex items-center gap-2">
+                    <Scale className="h-4 w-4 text-warm-roast" />
+                    {t('settings_grind_loss_percentage')}
+                  </Label>
+                  <Input
+                    id="grind_loss_percentage"
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="99"
+                    {...register('grind_loss_percentage', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
+                    className="max-w-[150px]"
+                  />
+                  {errors.grind_loss_percentage && <p className="text-red-500 text-xs">{errors.grind_loss_percentage.message}</p>}
+                  <p className="text-xs text-expresso/60">{t('settings_grind_loss_percentage_hint')}</p>
+                </div>
+              </div>
             </div>
           )}
         </CardContent>

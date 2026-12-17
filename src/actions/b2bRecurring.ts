@@ -211,6 +211,7 @@ export const confirmOrderFromTemplate = authActionClient
     costPerKg,
     costCurrency,
     bagUnitCost,
+    preparationMethod: recurringOrder.preparation_method,
   })
 
   // 5. Create the actual order

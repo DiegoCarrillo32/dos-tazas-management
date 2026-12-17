@@ -284,6 +284,8 @@ export const dictionaries = {
     order_form_select_roast: "Select roast",
     order_form_amount: "Amount (grams)",
     order_form_total_price: "Total Price ($)",
+    order_form_pos_reference: "POS Order #",
+    order_form_pos_reference_placeholder: "e.g. 1234, if the sale came from the POS",
     order_form_origin_notes: "Origin Notes (Farmer Recognition)",
     order_form_origin_notes_placeholder:
       "e.g. Finca El Paraiso, Diego Bermudez",
@@ -383,6 +385,14 @@ export const dictionaries = {
     settings_labor_roasts_per_hour: "Roasts per Hour",
     settings_labor_roasts_per_hour_hint: "Default: 3. How many roasts the operator completes per hour.",
     settings_labor_derived: "₡{perRoast} per roast · ₡{perKg} per kg",
+    settings_overhead_title: "Overhead & Grinding",
+    settings_overhead_subtitle: "Costs besides green coffee and labor, so each order's profit matches your cost sheet.",
+    settings_cost_overhead_per_roast: "Overhead per Roast",
+    settings_cost_overhead_per_roast_hint: "Electricity, cleaning, heater parts, roaster and grinder depreciation, transport and accountant, per roast.",
+    settings_cost_grinding_per_kg: "Grinding Cost per kg",
+    settings_cost_grinding_per_kg_hint: "Grinder labor and burr wear, per kg of ground coffee. Whole bean orders don't pay it.",
+    settings_grind_loss_percentage: "Grinding Loss %",
+    settings_grind_loss_percentage_hint: "Weight lost in the grinder. Ground orders use this much more roasted coffee.",
 
     // Order Cost/Revenue
     order_bag_count: "Number of Bags",
@@ -398,6 +408,8 @@ export const dictionaries = {
     order_cost_stickers: "Stickers",
     order_cost_electricity: "Electricity",
     order_cost_fuel: "Fuel",
+    order_cost_overhead: "Overhead",
+    order_cost_grinding: "Grinding",
     order_cost_labor: "Labor",
     order_cost_na: "N/A",
 
@@ -1172,6 +1184,8 @@ export const dictionaries = {
     order_form_select_roast: "Seleccionar tueste",
     order_form_amount: "Cantidad (gramos)",
     order_form_total_price: "Precio Total ($)",
+    order_form_pos_reference: "Orden del POS #",
+    order_form_pos_reference_placeholder: "ej. 1234, si la venta vino del POS",
     order_form_origin_notes: "Notas de Origen (Reconocimiento del Productor)",
     order_form_origin_notes_placeholder: "ej. Finca El Paraíso, Diego Bermúdez",
     order_form_update: "Actualizar Pedido",
@@ -1273,6 +1287,14 @@ export const dictionaries = {
     settings_labor_roasts_per_hour: "Tuestes por Hora",
     settings_labor_roasts_per_hour_hint: "Predeterminado: 3. Cuántos tuestes completa el operador por hora.",
     settings_labor_derived: "₡{perRoast} por tueste · ₡{perKg} por kg",
+    settings_overhead_title: "Gastos Generales y Molienda",
+    settings_overhead_subtitle: "Costos aparte del café verde y la mano de obra, para que la ganancia de cada orden cuadre con tu hoja de costos.",
+    settings_cost_overhead_per_roast: "Gastos Generales por Tueste",
+    settings_cost_overhead_per_roast_hint: "Electricidad, limpieza, resistencias, depreciación de tostadora y molino, transporte y contador, por tueste.",
+    settings_cost_grinding_per_kg: "Costo de Molienda por kg",
+    settings_cost_grinding_per_kg_hint: "Mano de obra del molino y desgaste de muelas, por kg de café molido. Las órdenes en grano no lo pagan.",
+    settings_grind_loss_percentage: "Merma de Molienda %",
+    settings_grind_loss_percentage_hint: "Peso que se pierde al moler. Las órdenes molidas usan ese tanto más de café tostado.",
 
     // Order Cost/Revenue
     order_bag_count: "Número de Bolsas",
@@ -1288,6 +1310,8 @@ export const dictionaries = {
     order_cost_stickers: "Etiquetas",
     order_cost_electricity: "Electricidad",
     order_cost_fuel: "Combustible",
+    order_cost_overhead: "Gastos generales",
+    order_cost_grinding: "Molienda",
     order_cost_labor: "Mano de Obra",
     order_cost_na: "N/A",
 

@@ -29,6 +29,9 @@ describe('calculations', () => {
     roasted_output_per_roast_grams: 800,
     labor_hourly_rate: 1600,
     roasts_per_hour: 4, // -> 400/roast, 0.5/g
+    cost_overhead_per_roast: 0,
+    cost_grinding_per_kg: 0,
+    grind_loss_percentage: 0,
     usd_exchange_rate: null,
     updated_at: new Date().toISOString()
   }
@@ -111,6 +114,52 @@ describe('calculations', () => {
   })
 
   describe('calculateOrderCosts', () => {
+    // Dos Tazas cost sheet (Costos 2026-12-10): Tradicional ₡3,300/kg green,
+    // 960g -> 768g per roast, ₡487.50 labor and ₡837.43 overhead per roast,
+    // 1% grinding loss + ₡421.42/kg grinding, premium bag ₡280, label ₡50.
+    // The sheet puts 1kg of ground Tradicional at ₡6,660.68.
+    const costSheetSettings: UserSettingsRecord = {
+      ...mockSettings,
+      currency_symbol: '₡',
+      cost_per_bag: 280,
+      cost_per_sticker: 50,
+      cost_electricity_per_order: 0,
+      cost_fuel_per_order: 0,
+      green_input_per_roast_grams: 960,
+      roasted_output_per_roast_grams: 768,
+      labor_hourly_rate: 1625,
+      roasts_per_hour: 1625 / 487.5,
+      cost_overhead_per_roast: 837.43,
+      cost_grinding_per_kg: 421.42,
+      grind_loss_percentage: 1,
+    }
+
+    it('matches the cost sheet for 1kg of ground Tradicional', () => {
+      const result = calculateOrderCosts({
+        amountGrams: 1000,
+        bagCount: 1,
+        settings: costSheetSettings,
+        costPerKg: 3300,
+        preparationMethod: 'Ground',
+      })
+      expect(result.grindingCost).toBe(421.42)
+      // Within a few colones of the sheet; the gap is whole-gram rounding of green coffee.
+      expect(Math.abs(result.totalCost - 6660.68)).toBeLessThan(5)
+    })
+
+    it('matches the cost sheet for 1kg of whole bean Tradicional', () => {
+      const result = calculateOrderCosts({
+        amountGrams: 1000,
+        bagCount: 1,
+        settings: costSheetSettings,
+        costPerKg: 3300,
+        preparationMethod: 'Whole Bean',
+      })
+      expect(result.grindingCost).toBe(0)
+      // Sheet: ₡5,850.17 roasted cost per kg + ₡280 bag + ₡50 label.
+      expect(Math.abs(result.totalCost - 6180.17)).toBeLessThan(5)
+    })
+
     it('calculates order cost details correctly when coffee bean is provided', () => {
       // Inputs: 1000g coffee, 2 bags, $10.00/kg coffee bean cost
       const result = calculateOrderCosts({
@@ -147,7 +196,9 @@ describe('calculations', () => {
         sticker: 0.30,
         electricity: 1.20,
         fuel: 0.80,
-        labor: 500
+        labor: 500,
+        overhead: 0,
+        grinding: 0
       })
 
       // Total cost: 12.50 + 1.00 + 0.30 + 1.20 + 0.80 + 500 = 515.80

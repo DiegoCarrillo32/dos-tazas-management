@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
         item_name
       )
     `, { count: 'exact' })
+    .is('deleted_at', null)
     .eq('fulfillment_status', 'delivered')
     .eq('payment_status', 'paid')
 

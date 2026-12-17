@@ -27,6 +27,10 @@ export type CostBreakdown = {
   electricity: number
   fuel: number
   labor: number
+  /** Per-roast costs (electricity, cleaning, depreciation, transport...). Missing on orders saved before 2026-12-17. */
+  overhead?: number
+  /** Grinding labor and burr wear; ground orders only. Missing on orders saved before 2026-12-17. */
+  grinding?: number
   /** @deprecated Replaced by `labor`. Kept so orders saved before that change still render their cost. */
   roasting_time?: number
 }
@@ -51,6 +55,14 @@ export type OrderRecord = {
   company_name: string | null
   partner_id: string | null
   raw_grams_used?: number | null
+  /** Optional POS order number, for sales made at the kiosk. */
+  pos_reference?: string | null
+  created_at?: string
+  updated_at?: string
+  roasted_at?: string | null
+  delivered_at?: string | null
+  paid_at?: string | null
+  deleted_at?: string | null
 }
 
 // Joined type for order + customer
@@ -77,6 +89,7 @@ export type OrderInsertParams = {
   bag_type_id?: string | null
   company_name?: string | null
   partner_id?: string | null
+  pos_reference?: string | null
 }
 
 export type OrderUpdateParams = Partial<OrderInsertParams>
@@ -204,6 +217,12 @@ export type UserSettingsRecord = {
   // Roasting labor — cost per unit is derived from these.
   labor_hourly_rate: number
   roasts_per_hour: number
+  /** Per-roast costs besides green coffee and labor (electricity, cleaning, depreciation, transport, accountant). */
+  cost_overhead_per_roast: number
+  /** Grinding cost per kg of ground coffee. */
+  cost_grinding_per_kg: number
+  /** Weight lost when grinding, in percent. */
+  grind_loss_percentage: number
   /** Business-currency units per US dollar, for USD-priced inventory. */
   usd_exchange_rate: number | null
   updated_at: string
@@ -221,6 +240,9 @@ export type UserSettingsUpdateParams = {
   roasted_output_per_roast_grams?: number
   labor_hourly_rate?: number
   roasts_per_hour?: number
+  cost_overhead_per_roast?: number
+  cost_grinding_per_kg?: number
+  grind_loss_percentage?: number
   usd_exchange_rate?: number | null
 }
 

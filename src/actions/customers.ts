@@ -13,6 +13,7 @@ export async function fetchCustomers(): Promise<CustomerWithLastPurchase[]> {
   const { data, error } = await supabase
     .from('customers')
     .select('*, orders(order_date)')
+    .is('orders.deleted_at', null)
     .order('full_name', { ascending: true })
 
   if (error) {
