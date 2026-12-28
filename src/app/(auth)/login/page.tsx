@@ -2,14 +2,17 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { KeyRound, Mail } from 'lucide-react'
 import { login } from '@/actions/auth'
+import { useTranslation } from '@/i18n/LanguageProvider'
 
 export default function LoginPage() {
+  const { t } = useTranslation()
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -104,6 +107,12 @@ export default function LoginPage() {
               </Button>
             </div>
           </form>
+          <Link
+            href="/forgot-password"
+            className="block text-center text-sm font-medium text-warm-roast hover:text-coffee-fruit transition-colors mt-3 py-2"
+          >
+            {t('auth_forgot_link')}
+          </Link>
         </CardContent>
       </Card>
 

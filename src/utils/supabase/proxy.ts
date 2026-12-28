@@ -60,6 +60,8 @@ export async function updateSession(request: NextRequest) {
   if (
     !user &&
     !path.startsWith('/login') &&
+    !path.startsWith('/forgot-password') &&
+    !path.startsWith('/reset-password') &&
     !path.startsWith('/auth') &&
     !path.startsWith('/join')
   ) {

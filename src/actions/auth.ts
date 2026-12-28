@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 import { createClient as createJSClient } from '@supabase/supabase-js'
@@ -94,6 +95,28 @@ export async function signup(formData: FormData) {
 
   revalidatePath('/', 'layout')
   redirect('/')
+}
+
+export async function requestPasswordReset(formData: FormData) {
+  const email = ((formData.get('email') as string | null) ?? '').trim()
+  if (!email) return
+
+  const origin = (await headers()).get('origin')
+
+  // Not the shared server client: that one uses PKCE, whose link only works in
+  // the browser that asked for it. This link can be opened on any device.
+  const supabase = createJSClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { auth: { flowType: 'implicit', persistSession: false } }
+  )
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${origin}/reset-password`,
+  })
+
+  // Only logged: the caller shows the same message either way, so the form
+  // can't be used to find out which emails have an account.
+  if (error) console.error('Password reset error:', error.code, error.message)
 }
 
 export async function logout() {
