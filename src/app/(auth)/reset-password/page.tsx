@@ -19,7 +19,7 @@ export default function ResetPasswordPage() {
   // Kept in memory only: the session from the email link is used to change the
   // password and never becomes the browser's signed-in session, or the reverse.
   const [supabase] = useState(() =>
-    createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    createClient(typeof window === 'undefined' ? 'http://localhost' : window.location.origin, 'stub', {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     })
   )
