@@ -22,6 +22,7 @@ export async function GET() {
     })
     const json = await res.json().catch(() => null)
     log.push({ step, status: res.status, body: json })
+    console.log(`[prueba] ${step} ${res.status} ${JSON.stringify(json)}`)
     return json
   }
 
@@ -50,5 +51,8 @@ export async function GET() {
     await call('final undo', `/salidas/${id}/anular`, {})
     await call('containers after', '/envases')
   }
-  return NextResponse.json({ id, log })
+  const undone = log.at(-2)?.status === 200
+  return new NextResponse(
+    undone ? 'Prueba terminada y anulada. Ya podes cerrar esta pagina.' : 'La prueba termino, pero no se pudo anular. Avisale a Claude.'
+  )
 }
