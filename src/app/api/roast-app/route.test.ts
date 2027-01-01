@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const getUser = vi.fn()
-vi.mock('@/utils/supabase/server', () => ({ createClient: async () => ({ auth: { getUser } }) }))
+vi.mock('@/utils/supabase/server', () => ({
+  createClient: async () => ({
+    auth: { getUser },
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: [{ lot_code: 'DEMO-TRA', inventory_id: 'inv-1' }], error: null }) }),
+    }),
+  }),
+}))
 
 import { GET } from './route'
 
@@ -29,8 +36,10 @@ describe('GET /api/roast-app', () => {
     const res = await GET()
     expect(await res.json()).toEqual({
       enabled: true,
+      picking: false,
       containers: [{ codigo: 'E-01' }],
       greenLots: [{ codigo: 'DEMO-TRA' }],
+      lotCoffees: { 'DEMO-TRA': 'inv-1' },
     })
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer dv_test')
   })

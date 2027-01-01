@@ -6,6 +6,7 @@ import { authActionClient } from '@/lib/safe-action'
 import { orderSchema } from '@/lib/schemas'
 import { B2B_AUTO_CUSTOMER_ID, findOrCreateB2BCustomer } from '@/utils/b2bCustomer'
 import { calculateOrderCosts, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
+import { isPickingEnabled } from '@/lib/roastApp'
 import { fetchSettings } from './settings'
 import * as z from 'zod'
 
@@ -148,7 +149,14 @@ export const createOrder = authActionClient
 
 export const updateFulfillmentStatus = authActionClient
   .schema(z.object({ id: orderId, status: z.enum(['pending', 'roasted', 'delivered']) }))
-  .action(async ({ parsedInput: { id: orderId, status }, ctx: { supabase } }) => {
+  .action(async ({ parsedInput: { id: orderId, status }, ctx: { user, supabase } }) => {
+
+  // Coffee leaves the inventory when the order is picked, so an order that was
+  // never picked can't be delivered.
+  if (status === 'delivered' && isPickingEnabled(user.id)) {
+    const { data: order } = await supabase.from('orders').select('picking').eq('id', orderId).single()
+    if (!order?.picking) throw new Error('pick_before_delivery')
+  }
 
   const { data, error } = await supabase
     .from('orders')
@@ -195,7 +203,7 @@ export const updateOrder = authActionClient
   // 1. Fetch original order details to reconcile inventory
   const { data: oldOrder, error: fetchError } = await supabase
     .from('orders')
-    .select('inventory_id, amount_grams, bag_count, bag_type_id, raw_grams_used, preparation_method, deleted_at')
+    .select('inventory_id, amount_grams, bag_count, bag_type_id, raw_grams_used, preparation_method, deleted_at, picking')
     .eq('id', orderId)
     .single()
 
@@ -229,6 +237,15 @@ export const updateOrder = authActionClient
     Number(finalBagCount) !== Number(oldOrder.bag_count ?? 1) ||
     finalBagTypeId !== oldOrder.bag_type_id ||
     finalPreparation !== oldOrder.preparation_method
+
+  // The roasting app already deducted this coffee, in these bags and grind.
+  if (oldOrder.picking && (
+    inventoryChanged ||
+    Number(finalBagCount ?? 1) !== Number(oldOrder.bag_count ?? 1) ||
+    finalPreparation !== oldOrder.preparation_method
+  )) {
+    throw new Error('pick_undo_before_edit')
+  }
 
   // 3. Recompute cost breakdown if cost-relevant fields changed
   const oldRawGrams = oldOrder.inventory_id && oldOrder.amount_grams
@@ -339,7 +356,7 @@ export const deleteOrder = authActionClient
 
   const { data: oldOrder, error: fetchError } = await supabase
     .from('orders')
-    .select('inventory_id, amount_grams, raw_grams_used, deleted_at')
+    .select('inventory_id, amount_grams, raw_grams_used, deleted_at, picking')
     .eq('id', orderId)
     .single()
 
@@ -350,6 +367,7 @@ export const deleteOrder = authActionClient
   if (oldOrder.deleted_at) {
     return { success: true }
   }
+  if (oldOrder.picking) throw new Error('pick_undo_before_delete')
 
   // Give back the coffee this order consumed, and take it again if the
   // delete fails.

@@ -40,5 +40,6 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 The Inventory page shows coffee balances from the roasting app when these server-only variables are set (never with `NEXT_PUBLIC_`):
 
-- `VENTAS_API_KEY`: the read-only key.
+- `VENTAS_API_KEY`: the read-only key, or the full key once picking is on.
 - `VENTAS_USER_ID`: the id of the account that may see the balances.
+- `VENTAS_ALISTAR`: `true` turns on picking orders ("Alistar"), which deducts coffee in the roasting app. Orders then can't be marked delivered without it. Needs the full key.

@@ -101,7 +101,9 @@ import {
   type RoastingOrderInput,
 } from '@/actions/roastingOrders'
 import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from '@/types'
+import { pickOrder, setLotCoffee, undoPick } from '@/actions/picking'
 import type { RoastAppStock } from '@/types/roastApp'
+import type { PickPart } from '@/utils/picking'
 
 // ─── Query Keys ──────────────────────────────────────────────
 export const queryKeys = {
@@ -364,6 +366,30 @@ export function useUpdateFulfillment() {
     },
   })
 }
+
+/** Picking moves coffee in the roasting app, so the balances refresh too. */
+function usePickingMutation<T, R>(run: (input: T) => Promise<{ data?: R; serverError?: string; validationErrors?: unknown } | undefined>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: T) => {
+      const res = await run(input)
+      if (res?.serverError) throw new Error(res.serverError)
+      if (res?.validationErrors) throw new Error("Validation Error")
+      return res?.data
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.orders })
+      qc.invalidateQueries({ queryKey: queryKeys.roastAppStock })
+    },
+  })
+}
+
+export const usePickOrder = () => usePickingMutation((input: { id: string; parts: PickPart[] }) => pickOrder(input))
+
+export const useUndoPick = () => usePickingMutation((id: string) => undoPick({ id }))
+
+export const useSetLotCoffee = () =>
+  usePickingMutation((input: { lotCode: string; inventoryId: string | null }) => setLotCoffee(input))
 
 export function useUpdatePayment() {
   const qc = useQueryClient()
