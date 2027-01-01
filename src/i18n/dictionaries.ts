@@ -260,6 +260,20 @@ export const dictionaries = {
     inv_summary_low_stock: "Low Stock",
     inv_summary_of_total: "of {total} kg total",
 
+    // Roasting app balances
+    roast_app_roasted_title: "Roasted Coffee in Containers",
+    roast_app_green_title: "Green Coffee by Lot",
+    roast_app_total: "{total} in the roasting app",
+    roast_app_col_coffee: "Coffee",
+    roast_app_col_container: "Container",
+    roast_app_col_left: "Left",
+    roast_app_col_roasted: "Roasted",
+    roast_app_col_lot: "Lot",
+    roast_app_use_first: "Use first",
+    roast_app_customer_coffee: "Customer coffee",
+    roast_app_no_containers: "No containers have coffee.",
+    roast_app_no_green: "No green lots have registered bags.",
+
     // Order Form
     order_form_edit: "Edit Order",
     order_form_new: "New Order",
@@ -1158,6 +1172,20 @@ export const dictionaries = {
     inv_summary_available: "Disponible",
     inv_summary_low_stock: "Stock Bajo",
     inv_summary_of_total: "de {total} kg total",
+
+    // Roasting app balances
+    roast_app_roasted_title: "Café tostado en envases",
+    roast_app_green_title: "Café verde por lote",
+    roast_app_total: "{total} en la app de tuestes",
+    roast_app_col_coffee: "Café",
+    roast_app_col_container: "Envase",
+    roast_app_col_left: "Queda",
+    roast_app_col_roasted: "Tostado",
+    roast_app_col_lot: "Lote",
+    roast_app_use_first: "Usar primero",
+    roast_app_customer_coffee: "De cliente",
+    roast_app_no_containers: "Ningún envase tiene café.",
+    roast_app_no_green: "Ningún lote verde tiene sacos registrados.",
 
     // Order Form
     order_form_edit: "Editar Pedido",

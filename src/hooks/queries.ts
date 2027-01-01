@@ -101,6 +101,7 @@ import {
   type RoastingOrderInput,
 } from '@/actions/roastingOrders'
 import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from '@/types'
+import type { RoastAppStock } from '@/types/roastApp'
 
 // ─── Query Keys ──────────────────────────────────────────────
 export const queryKeys = {
@@ -108,6 +109,7 @@ export const queryKeys = {
   completedOrders: ['orders', 'completed'] as const,
   customers: ['customers'] as const,
   inventory: ['inventory'] as const,
+  roastAppStock: ['roast_app_stock'] as const,
   settings: ['settings'] as const,
   equipment: ['equipment'] as const,
   bagTypes: ['bag_types'] as const,
@@ -162,6 +164,13 @@ export function useInventory() {
   return useQuery<InventoryRecord[]>({
     queryKey: queryKeys.inventory,
     queryFn: () => fetchJson('/api/inventory'),
+  })
+}
+
+export function useRoastAppStock() {
+  return useQuery<RoastAppStock>({
+    queryKey: queryKeys.roastAppStock,
+    queryFn: () => fetchJson('/api/roast-app'),
   })
 }
 

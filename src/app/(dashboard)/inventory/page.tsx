@@ -9,6 +9,7 @@ import { Plus, PackageSearch, Coffee, Edit, Search, Trash2, Leaf, ShoppingBag, W
 import { InventoryForm } from '@/components/InventoryForm'
 import { GreenCoffeeLotsDialog } from '@/components/GreenCoffeeLotsDialog'
 import { InventorySummaryHeader } from '@/components/InventorySummaryHeader'
+import { RoastAppStock } from '@/components/RoastAppStock'
 import { TableSkeleton } from '@/components/Skeletons'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { FormModal } from '@/components/ui/GenericModal'
@@ -211,6 +212,8 @@ export default function InventoryPage() {
       />
 
       {isError && <LoadError onRetry={() => refetch()} />}
+
+      <RoastAppStock />
 
       <Card className="shadow-lg border-warm-roast/10">
         <CardHeader className="bg-white-pergamino dark:bg-card border-b border-warm-roast/5 dark:border-border pt-4 pb-4 flex flex-col gap-4">
