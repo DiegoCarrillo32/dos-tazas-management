@@ -9,7 +9,12 @@ export interface RoastAppContainer {
   codigo: string
   gramos: number
   cafe: string | null
+  /** Only the known lots; empty when none of the coffee is identified. */
   lotes: RoastAppLotRef[]
+  /** Part of the coffee is unknown, which `lotes` doesn't show. */
+  sin_identificar: boolean
+  /** Share of the coffee without a batch, 0 to 100. */
+  sin_batch_pct: number
   /** Of several containers with the same coffee, the one to use up first. */
   primero: boolean
   de_cliente: boolean

@@ -8,6 +8,8 @@ const container = (codigo: string, lots: string[], extra: Partial<RoastAppContai
   gramos: 5000,
   cafe: 'x',
   lotes: lots.map((l, id) => ({ id, codigo: l, nombre: l })),
+  sin_identificar: false,
+  sin_batch_pct: 0,
   primero: false,
   de_cliente: false,
   tostado: null,
@@ -56,6 +58,7 @@ describe('containersFor', () => {
       container('E-05', ['TRA-1'], { de_cliente: true }),
       container('E-06', ['TRA-1'], { gramos: 0 }),
       container('E-07', []),
+      container('E-08', ['TRA-1'], { sin_identificar: true }),
     ], lots)
     expect(found.map((c) => c.codigo)).toEqual(['E-02', 'E-01'])
   })
