@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { NextResponse } from 'next/server'
 import type { RoastAppStock } from '@/types/roastApp'
+import { previewSample } from './previewSample'
 
 const BASE_URL = 'https://dostazas.onrender.com/api/ventas'
 
@@ -27,6 +28,7 @@ export async function GET() {
   // (partners, other roasters), so only the configured owner gets the data.
   const key = process.env.VENTAS_API_KEY
   const ownerId = process.env.VENTAS_USER_ID
+  if (!key && process.env.VERCEL_ENV === 'preview') return NextResponse.json(previewSample)
   if (!key || !ownerId || user.id !== ownerId) {
     return NextResponse.json({ enabled: false } satisfies RoastAppStock)
   }
