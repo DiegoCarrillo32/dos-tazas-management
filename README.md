@@ -35,3 +35,10 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 # dos-tazas-management
+
+## Roasting app connection
+
+The Inventory page shows coffee balances from the roasting app when these server-only variables are set (never with `NEXT_PUBLIC_`):
+
+- `VENTAS_API_KEY`: the read-only key.
+- `VENTAS_USER_ID`: the id of the account that may see the balances.
