@@ -76,3 +76,14 @@ export function formatRecurringSchedule(
 
   return `${frequencyLabel} · ${dayLabel}`
 }
+
+// Plain YYYY-MM-DD dates: going through Date would shift them a day in Costa Rica.
+const formatDay = (day: string) => day.split('-').reverse().join('/')
+
+/** Roast dates of a container, which may hold several batches. */
+export function formatRoastDates(roasted: { desde: string; hasta: string } | null): string {
+  if (!roasted) return '—'
+  return roasted.desde === roasted.hasta
+    ? formatDay(roasted.hasta)
+    : `${formatDay(roasted.desde)} – ${formatDay(roasted.hasta)}`
+}

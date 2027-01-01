@@ -16,6 +16,7 @@ export const PREPARATION_METHODS: OrderOption[] = [
   { value: "Drip", labelKey: "prep_drip" },
   { value: "Auto-Drip", labelKey: "prep_auto_drip" },
   { value: "Coarse", labelKey: "prep_coarse" },
+  { value: "Espresso", labelKey: "prep_espresso" },
 ]
 
 export const ROAST_LEVELS: OrderOption[] = [

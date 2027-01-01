@@ -2,6 +2,8 @@
 // Centralized types for Dos Tazas Management
 // ============================================================
 
+import type { OrderPicking } from './roastApp'
+
 export type FulfillmentStatus = 'pending' | 'roasted' | 'delivered'
 export type PaymentStatus = 'pending' | 'paid'
 
@@ -63,6 +65,8 @@ export type OrderRecord = {
   delivered_at?: string | null
   paid_at?: string | null
   deleted_at?: string | null
+  /** What the roasting app deducted when the order was picked; null = not picked. */
+  picking?: OrderPicking | null
 }
 
 // Joined type for order + customer

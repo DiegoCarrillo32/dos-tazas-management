@@ -20,6 +20,8 @@ import type { OrderWithCustomer, CustomerRecord, InventoryRecord, UserSettingsRe
 
 const FULFILLMENT_STAGES: FulfillmentStatus[] = ["pending", "roasted", "delivered"];
 import { useTranslation } from "@/i18n/LanguageProvider";
+import { errorText } from "@/i18n/dictionaries";
+import { OrderPickingSection, PickOrderForm } from "@/components/OrderPickingSection";
 import { useDeleteOrder, useUpdateFulfillment } from "@/hooks/queries";
 import { GenericModal } from "@/components/ui/GenericModal";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -41,6 +43,7 @@ export function OrderDetailsModal({
 }: OrderDetailsModalProps) {
   const { t } = useTranslation();
   const [isEditing, setIsEditing] = useState(false);
+  const [isPicking, setIsPicking] = useState(false);
   const deleteMutation = useDeleteOrder();
   const fulfillmentMutation = useUpdateFulfillment();
 
@@ -68,7 +71,7 @@ export function OrderDetailsModal({
           onSuccess: () => {
             if (onClose) onClose();
           },
-          onError: () => toast.error(t('order_delete_failed')),
+          onError: (err) => toast.error(errorText(t, err, 'order_delete_failed')),
         });
       },
       "destructive"
@@ -91,6 +94,19 @@ export function OrderDetailsModal({
           isB2B={!!order.partner_id || !!order.company_name}
         />
       </div>
+    );
+  }
+
+  if (isPicking) {
+    return (
+      <PickOrderForm
+        order={order}
+        onCancel={() => setIsPicking(false)}
+        onSuccess={() => {
+          setIsPicking(false);
+          onClose?.();
+        }}
+      />
     );
   }
 
@@ -178,7 +194,7 @@ export function OrderDetailsModal({
                           toast.success(t('orders_moved_to').replace('{stage}', stageLabel(stage)))
                           onClose?.()
                         },
-                        onError: () => toast.error(t('order_update_failed')),
+                        onError: (err) => toast.error(errorText(t, err, 'order_update_failed')),
                       }
                     )
                   }
@@ -194,6 +210,8 @@ export function OrderDetailsModal({
             })}
           </div>
         </div>
+
+        <OrderPickingSection order={order} onPick={() => setIsPicking(true)} onDone={onClose} />
 
         {/* Coffee Details */}
         <div className="bg-muted/20 rounded-lg p-4 border border-border grid grid-cols-1 gap-4 sm:grid-cols-2">

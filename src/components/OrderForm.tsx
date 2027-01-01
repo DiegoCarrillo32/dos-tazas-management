@@ -25,6 +25,7 @@ import { GenericModal } from "@/components/ui/GenericModal";
 import type { CustomerRecord, OrderInsertParams, InventoryRecord, UserSettingsRecord } from "@/types";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes } from '@/hooks/queries';
+import { errorText } from "@/i18n/dictionaries";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/format";
 import { PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
@@ -169,7 +170,7 @@ export function OrderForm({
     };
 
     const onMutationError = (err: Error) => {
-      toast.error(err.message || t('of_order_failed'));
+      toast.error(errorText(t, err, 'of_order_failed'));
     };
 
     if (initialData?.id) {

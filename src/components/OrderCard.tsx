@@ -7,11 +7,13 @@ import { Coffee, Phone, User, Calendar, DollarSign, Maximize2 } from 'lucide-rea
 import type { FulfillmentStatus, PaymentStatus, OrderWithCustomer, CustomerRecord, InventoryRecord, UserSettingsRecord } from '@/types'
 import { OrderDetailsModal } from './OrderDetailsModal'
 import { useTranslation } from '@/i18n/LanguageProvider'
+import { errorText } from '@/i18n/dictionaries'
 import { useUpdateFulfillment, useUpdatePayment } from '@/hooks/queries'
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { GenericModal } from '@/components/ui/GenericModal'
+import { StatusBadge } from '@/components/ui/status-badge'
 import { toast } from 'sonner'
 
 interface OrderCardProps {
@@ -96,6 +98,7 @@ export function OrderCard({ order, customers, inventoryItems, settings }: OrderC
                   <Calendar className="h-3.5 w-3.5" />
                   {new Date(order.order_date).toLocaleDateString()}
                 </p>
+                {order.picking && <StatusBadge tone="success" className="mt-2">{t('pick_done')}</StatusBadge>}
               </div>
               <div className="text-right mr-6">
                 <div className="text-lg font-bold text-expresso">{settings?.currency_symbol || '$'}{Number(order.total_price).toFixed(2)}</div>
@@ -156,9 +159,9 @@ export function OrderCard({ order, customers, inventoryItems, settings }: OrderC
             const newStatus = val as FulfillmentStatus;
             setFulfillment(newStatus);
             fulfillmentMutation.mutate({ id: order.id, status: newStatus }, {
-              onError: () => {
+              onError: (err) => {
                 setFulfillment(previous);
-                toast.error(t('order_update_failed'));
+                toast.error(errorText(t, err, 'order_update_failed'));
               },
             });
           }}
