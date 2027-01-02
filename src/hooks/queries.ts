@@ -77,7 +77,7 @@ import {
   type RoastingOrderInput,
 } from '@/actions/roastingOrders'
 import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from '@/types'
-import { pickOrder, setLotCoffee, undoPick } from '@/actions/picking'
+import { pickOrder, printStickers, setLotCoffee, undoPick } from '@/actions/picking'
 import type { RoastAppStock } from '@/types/roastApp'
 import type { PickPart } from '@/utils/picking'
 import type { RepeatableOrder } from '@/utils/repeatOrders'
@@ -91,6 +91,7 @@ export const queryKeys = {
   customerOrders: (customerId: string) => ['orders', 'customer', customerId] as const,
   inventory: ['inventory'] as const,
   roastAppStock: ['roast_app_stock'] as const,
+  stickerPrinter: ['sticker_printer'] as const,
   settings: ['settings'] as const,
   bagTypes: ['bag_types'] as const,
   greenCoffeeLots: (inventoryId: string) => ['green_coffee_lots', inventoryId] as const,
@@ -160,6 +161,14 @@ export function useRoastAppStock() {
     queryKey: queryKeys.roastAppStock,
     queryFn: () => fetchJson('/api/roast-app'),
     staleTime: 60_000, // another service, slow to answer
+  })
+}
+
+/** Whether the roastery's printer is on right now. */
+export function useStickerPrinter() {
+  return useQuery<{ ready: boolean }>({
+    queryKey: queryKeys.stickerPrinter,
+    queryFn: () => fetchJson('/api/roast-app/printer'),
   })
 }
 
@@ -355,6 +364,16 @@ function usePickingMutation<T, R>(run: (input: T) => Promise<{ data?: R; serverE
 export const usePickOrder = () => usePickingMutation((input: { id: string; parts: PickPart[] }) => pickOrder(input))
 
 export const useUndoPick = () => usePickingMutation((id: string) => undoPick({ id }))
+
+export function usePrintStickers() {
+  return useMutation({
+    mutationFn: async (input: { id: string; partId?: number }) => {
+      const res = await printStickers(input)
+      if (res?.serverError) throw new Error(res.serverError)
+      if (res?.validationErrors) throw new Error("Validation Error")
+    },
+  })
+}
 
 export const useSetLotCoffee = () =>
   usePickingMutation((input: { lotCode: string; inventoryId: string | null }) => setLotCoffee(input))
