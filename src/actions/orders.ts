@@ -7,6 +7,7 @@ import { orderSchema } from '@/lib/schemas'
 import { B2B_AUTO_CUSTOMER_ID, findOrCreateB2BCustomer } from '@/utils/b2bCustomer'
 import { calculateOrderCosts, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
 import { isPickingEnabled } from '@/lib/roastApp'
+import { deliveryIdOf } from '@/utils/deliveries'
 import { fetchSettings } from './settings'
 import * as z from 'zod'
 
@@ -62,9 +63,38 @@ async function resolveB2BCustomer(
 
 const orderId = z.string().uuid()
 
+/** Every live line delivered with this one, itself included. */
+async function deliveryLines(supabase: SupabaseClient, id: string) {
+  const { data: line, error } = await supabase
+    .from('orders')
+    .select('id, delivery_id')
+    .eq('id', id)
+    .single()
+  if (error || !line) throw new Error('order_update_failed')
+
+  const delivery = deliveryIdOf(line)
+  const { data: lines, error: linesError } = await supabase
+    .from('orders')
+    .select('id, customer_id, company_name, partner_id, picking, fulfillment_status')
+    .or(`id.eq.${delivery},delivery_id.eq.${delivery}`)
+    .is('deleted_at', null)
+  if (linesError || !lines?.length) throw new Error('order_update_failed')
+  return { delivery, lines }
+}
+
 export const createOrder = authActionClient
-  .schema(orderSchema)
-  .action(async ({ parsedInput: params, ctx: { user, supabase } }) => {
+  .schema(orderSchema.extend({ delivery_id: orderId.nullable().optional() }))
+  .action(async ({ parsedInput: { delivery_id: joins, ...params }, ctx: { user, supabase } }) => {
+
+  // A line joining an order takes its customer, whatever the form says.
+  let delivery: string | null = null
+  if (joins) {
+    const found = await deliveryLines(supabase, joins)
+    if (found.lines.every((l) => l.fulfillment_status === 'delivered')) throw new Error('order_add_delivered')
+    const { customer_id, company_name, partner_id } = found.lines[0]
+    Object.assign(params, { customer_id, company_name, partner_id })
+    delivery = found.delivery
+  }
 
   const customerId = params.customer_id === B2B_AUTO_CUSTOMER_ID
     ? await resolveB2BCustomer(supabase, user.id, params)
@@ -116,6 +146,7 @@ export const createOrder = authActionClient
     .insert([{
       ...params,
       customer_id: customerId,
+      ...(delivery ? { delivery_id: delivery } : {}),
       bag_count: bagCount,
       user_id: user.id,
       fulfillment_status: 'pending',
@@ -154,23 +185,16 @@ export const updateFulfillmentStatus = authActionClient
   // 'roasted' means packed. Packing takes the coffee out of its container, so
   // a pending order only moves on by picking it, and only goes back by undoing
   // that. Orders packed before picking existed carry on without it.
+  const { lines } = await deliveryLines(supabase, orderId)
   if (isPickingEnabled(user.id)) {
-    const { data: order } = await supabase
-      .from('orders')
-      .select('picking, fulfillment_status')
-      .eq('id', orderId)
-      .single()
-    if (status === 'pending' && order?.picking) throw new Error('pick_undo_before_pending')
-    if (status !== 'pending' && order?.fulfillment_status === 'pending') throw new Error('pick_before_packing')
+    if (status === 'pending' && lines.some((l) => l.picking)) throw new Error('pick_undo_before_pending')
+    if (status !== 'pending' && lines.some((l) => l.fulfillment_status === 'pending')) throw new Error('pick_before_packing')
   }
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from('orders')
     .update({ fulfillment_status: status })
-    .eq('id', orderId)
-    .is('deleted_at', null)
-    .select()
-    .single()
+    .in('id', lines.map((l) => l.id))
 
   if (error) {
     console.error('Error updating fulfillment status:', error)
@@ -178,20 +202,18 @@ export const updateFulfillmentStatus = authActionClient
   }
 
   revalidatePath('/', 'layout')
-  return data
+  return { success: true }
 })
 
 export const updatePaymentStatus = authActionClient
   .schema(z.object({ id: orderId, status: z.enum(['pending', 'paid']) }))
   .action(async ({ parsedInput: { id: orderId, status }, ctx: { supabase } }) => {
 
-  const { data, error } = await supabase
+  const { lines } = await deliveryLines(supabase, orderId)
+  const { error } = await supabase
     .from('orders')
     .update({ payment_status: status })
-    .eq('id', orderId)
-    .is('deleted_at', null)
-    .select()
-    .single()
+    .in('id', lines.map((l) => l.id))
 
   if (error) {
     console.error('Error updating payment status:', error)
@@ -199,7 +221,7 @@ export const updatePaymentStatus = authActionClient
   }
 
   revalidatePath('/', 'layout')
-  return data
+  return { success: true }
 })
 
 export const updateOrder = authActionClient

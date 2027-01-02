@@ -4,13 +4,14 @@ import { toast } from 'sonner'
 import { useRoastAppStock, useUpdateFulfillment, useUpdatePayment } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { errorText } from '@/i18n/dictionaries'
-import type { FulfillmentStatus, OrderWithCustomer, PaymentStatus } from '@/types'
+import type { Delivery } from '@/utils/deliveries'
+import type { FulfillmentStatus, PaymentStatus } from '@/types'
 
 /**
  * Move or charge an order, with an undo in the toast: a changed order often
  * leaves the screen, so a wrong tap would otherwise be hard to find again.
  */
-export function useOrderActions(order: OrderWithCustomer) {
+export function useOrderActions(delivery: Delivery) {
   const { t } = useTranslation()
   const fulfillment = useUpdateFulfillment()
   const payment = useUpdatePayment()
@@ -27,22 +28,24 @@ export function useOrderActions(order: OrderWithCustomer) {
       }
     )
 
-  const setStage = (status: FulfillmentStatus) => fulfillment.mutateAsync({ id: order.id, status })
-  const setPayment = (status: PaymentStatus) => payment.mutateAsync({ id: order.id, status })
+  // Any of its lines moves the whole order.
+  const { id } = delivery.lines[0]
+  const setStage = (status: FulfillmentStatus) => fulfillment.mutateAsync({ id, status })
+  const setPayment = (status: PaymentStatus) => payment.mutateAsync({ id, status })
 
   return {
     isPending: fulfillment.isPending || payment.isPending,
     moveTo: (status: FulfillmentStatus) => {
-      const previous = order.fulfillment_status
+      const previous = delivery.status
       const stage = t(STAGE_LABELS[status])
       return run(() => setStage(status), t('orders_moved_to').replace('{stage}', stage), status === 'pending' ? undefined : () => setStage(previous)) // picking may not allow it back
     },
     togglePaid: () => {
-      const paid = order.payment_status === 'pending'
+      const paid = delivery.payment === 'pending'
       return run(
         () => setPayment(paid ? 'paid' : 'pending'),
         t(paid ? 'order_marked_paid' : 'order_marked_unpaid'),
-        () => setPayment(order.payment_status)
+        () => setPayment(delivery.payment)
       )
     },
   }

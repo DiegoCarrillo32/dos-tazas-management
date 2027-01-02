@@ -39,8 +39,8 @@ describe('buildSalidas', () => {
     ])
   })
 
-  it('rejects bags that do not add up and grinds the roasting app lacks', () => {
-    expect(() => buildSalidas(order, [{ container: 'E-01', bags: 3, grams: null }])).toThrow('pick_bags_mismatch')
+  it('rejects more bags than are left, or none, and grinds the roasting app lacks', () => {
+    expect(() => buildSalidas(order, [{ container: 'E-01', bags: 5, grams: null }])).toThrow('pick_bags_mismatch')
     expect(() => buildSalidas({ ...order, preparation_method: 'V60' }, [{ container: 'E-01', bags: 4, grams: null }]))
       .toThrow('pick_unknown_grind')
   })

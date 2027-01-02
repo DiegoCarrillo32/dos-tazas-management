@@ -3,7 +3,7 @@
 import { toast } from "sonner";
 import { useState } from "react";
 import {
-  Coffee,
+  Plus,
   Phone,
   User,
   Calendar,
@@ -21,16 +21,17 @@ import type { OrderWithCustomer, CustomerRecord, InventoryRecord, UserSettingsRe
 const FULFILLMENT_STAGES: FulfillmentStatus[] = ["pending", "roasted", "delivered"];
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { errorText } from "@/i18n/dictionaries";
-import { OrderPickingSection, PickOrderForm } from "@/components/OrderPickingSection";
+import { PickDeliveryForm } from "@/components/OrderPickingSection";
+import { OrderLine } from "@/components/OrderLine";
+import type { Delivery } from "@/utils/deliveries";
 import { useDeleteOrder } from "@/hooks/queries";
 import { STAGE_LABELS, useOrderActions, usePickingRequired } from "@/hooks/use-order-actions";
-import { optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
 import { formatBags, formatCurrency } from "@/lib/format";
 import { GenericModal } from "@/components/ui/GenericModal";
 import { StatusBadge } from "@/components/ui/status-badge";
 
 interface OrderDetailsModalProps {
-  order: OrderWithCustomer;
+  delivery: Delivery;
   customers: CustomerRecord[];
   inventoryItems: InventoryRecord[];
   settings?: UserSettingsRecord;
@@ -38,25 +39,29 @@ interface OrderDetailsModalProps {
 }
 
 export function OrderDetailsModal({
-  order,
+  delivery,
   customers,
   inventoryItems,
   settings,
   onClose,
 }: OrderDetailsModalProps) {
   const { t } = useTranslation();
-  const [isEditing, setIsEditing] = useState(false);
-  const [isPicking, setIsPicking] = useState(false);
+  const { lines } = delivery;
+  const order = lines[0];
+  const isSingle = lines.length === 1;
+  const [editing, setEditing] = useState<OrderWithCustomer | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [picking, setPicking] = useState<OrderWithCustomer[] | null>(null);
   const deleteMutation = useDeleteOrder();
-  const { moveTo, isPending: isMoving } = useOrderActions(order);
+  const { moveTo, isPending: isMoving } = useOrderActions(delivery);
   const pickingRequired = usePickingRequired();
 
   // Leave out the moves the server refuses: a pending order moves on by being
   // picked, and a picked one goes back by undoing that.
   const stages = FULFILLMENT_STAGES.filter((stage) =>
-    stage !== order.fulfillment_status &&
-    !(order.fulfillment_status === 'pending' && pickingRequired) &&
-    !(stage === 'pending' && order.picking)
+    stage !== delivery.status &&
+    !(delivery.status === 'pending' && pickingRequired) &&
+    !(stage === 'pending' && lines.some((l) => l.picking))
   );
 
   const stageLabel = (stage: FulfillmentStatus) =>
@@ -74,52 +79,51 @@ export function OrderDetailsModal({
     setModalState({ isOpen: true, title, message, onConfirm, confirmVariant });
   };
 
-  const handleDelete = () => {
+  const confirmDelete = (toDelete: OrderWithCustomer[]) => {
+    const isWhole = toDelete.length === lines.length;
     showConfirm(
-      t('order_delete_title'),
-      t('delete_confirm') || 'Are you sure you want to delete this order?',
-      () => {
-        deleteMutation.mutate(order.id, {
-          onSuccess: () => {
-            if (onClose) onClose();
-          },
-          onError: (err) => toast.error(errorText(t, err, 'order_delete_failed')),
-        });
+      t(isWhole ? 'order_delete_title' : 'order_remove_coffee'),
+      t(isWhole ? 'delete_confirm' : 'order_remove_confirm'),
+      async () => {
+        try {
+          // Checked first, so an order isn't left half deleted.
+          if (toDelete.some((l) => l.picking)) throw new Error('pick_undo_before_delete');
+          for (const line of toDelete) await deleteMutation.mutateAsync(line.id);
+          if (isWhole) onClose?.();
+        } catch (err) {
+          toast.error(errorText(t, err as Error, 'order_delete_failed'));
+        }
       },
       "destructive"
     );
   };
 
-  if (isEditing) {
+  if (editing || isAdding) {
     return (
       <div className="bg-background rounded-xl overflow-hidden w-full">
         <OrderForm
           customers={customers}
           inventoryItems={inventoryItems}
           settings={settings}
-          initialData={order}
+          initialData={editing ?? undefined}
+          joins={isAdding || !isSingle ? order : undefined}
           onSuccess={() => {
-            setIsEditing(false);
-            if (onClose) onClose();
+            setEditing(null);
+            setIsAdding(false);
+            if (isSingle && editing) onClose?.();
           }}
-          onCancel={() => setIsEditing(false)}
+          onCancel={() => {
+            setEditing(null);
+            setIsAdding(false);
+          }}
           isB2B={!!order.partner_id || !!order.company_name}
         />
       </div>
     );
   }
 
-  if (isPicking) {
-    return (
-      <PickOrderForm
-        order={order}
-        onCancel={() => setIsPicking(false)}
-        onSuccess={() => {
-          setIsPicking(false);
-          onClose?.();
-        }}
-      />
-    );
+  if (picking) {
+    return <PickDeliveryForm lines={picking} onClose={() => setPicking(null)} />;
   }
 
   const fulfillmentIcons = {
@@ -147,10 +151,10 @@ export function OrderDetailsModal({
         </div>
         <div className="text-right">
           <div className="text-2xl font-bold">
-            {formatCurrency(order.total_price, settings)}
+            {formatCurrency(delivery.total, settings)}
           </div>
           <div className="text-sm text-white/70 dark:text-muted-foreground">
-            {formatBags(order)}
+            {lines.map(formatBags).join(' + ')}
           </div>
         </div>
       </div>
@@ -160,31 +164,29 @@ export function OrderDetailsModal({
         <div className="flex gap-3">
           <StatusBadge
             tone={
-              order.fulfillment_status === "pending"
+              delivery.status === "pending"
                 ? "warning"
-                : order.fulfillment_status === "roasted"
+                : delivery.status === "roasted"
                   ? "accent"
                   : "success"
             }
             className="px-3 py-1 rounded-full text-sm"
           >
-            {fulfillmentIcons[order.fulfillment_status]}
+            {fulfillmentIcons[delivery.status]}
             <span className="capitalize">
-              {stageLabel(order.fulfillment_status)}
+              {stageLabel(delivery.status)}
             </span>
           </StatusBadge>
           <StatusBadge
-            tone={order.payment_status === "paid" ? "emerald" : "danger"}
+            tone={delivery.payment === "paid" ? "emerald" : "danger"}
             className="px-3 py-1 rounded-full text-sm"
           >
             <DollarSign className="h-4 w-4" />
             <span className="capitalize">
-              {order.payment_status === "pending" ? t('order_unpaid') : t('order_paid')}
+              {delivery.payment === "pending" ? t('order_unpaid') : t('order_paid')}
             </span>
           </StatusBadge>
         </div>
-
-        <OrderPickingSection order={order} onPick={() => setIsPicking(true)} onDone={onClose} />
 
         {/* Any move, to fix a mistake; the card only offers the next step. */}
         {stages.length > 0 && (
@@ -207,156 +209,23 @@ export function OrderDetailsModal({
           </div>
         )}
 
-        {/* Coffee Details */}
-        <div className="bg-muted/20 rounded-lg p-4 border border-border grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {order.inventory?.item_name && (
-            <div className="sm:col-span-2 border-b border-border pb-3">
-              <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">
-                {t('order_form_coffee_bean')}
-              </div>
-              <div className="flex items-center gap-2 text-foreground font-bold text-base">
-                <Coffee className="h-5 w-5 text-coffee-fruit" />
-                {order.inventory.item_name}
-              </div>
-            </div>
-          )}
-          <div>
-            <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">
-              {t('order_form_roast_level')}
-            </div>
-            <div className="flex items-center gap-2 text-foreground font-bold">
-              <Coffee className="h-4 w-4 text-warm-roast" />
-              {optionLabel(ROAST_LEVELS, order.roast_level, t)}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">
-              {t('order_form_preparation')}
-            </div>
-            <div className="flex items-center gap-2 text-foreground font-bold">
-              <span className="text-warm-roast font-bold leading-none">♨</span>
-              {optionLabel(PREPARATION_METHODS, order.preparation_method, t)}
-            </div>
-          </div>
-        </div>
+        {lines.map((line) => (
+          <OrderLine
+            key={line.id}
+            order={line}
+            settings={settings}
+            isOnly={isSingle}
+            onPick={() => setPicking([line])}
+            onEdit={() => setEditing(line)}
+            onDelete={() => confirmDelete([line])}
+          />
+        ))}
 
-        {/* Cost & Profit Breakdown */}
-        {order.total_cost != null && (
-          <div className="bg-card rounded-lg p-4 border border-border space-y-3">
-            <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider border-b border-border pb-1.5 flex justify-between items-center">
-              <span>{t('order_cost_breakdown')}</span>
-              {order.bag_count != null && (
-                <span className="text-[10px] bg-coffee-fruit/10 text-coffee-fruit px-1.5 py-0.5 rounded font-bold">
-                  {order.bag_count} {t('order_bag_count')}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('order_cost_coffee')}:</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.cost_breakdown?.coffee ?? 0, settings)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('order_cost_bags')}:</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.cost_breakdown?.bag ?? 0, settings)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('order_cost_stickers')}:</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.cost_breakdown?.sticker ?? 0, settings)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('order_cost_electricity')}:</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.cost_breakdown?.electricity ?? 0, settings)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('order_cost_fuel')}:</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.cost_breakdown?.fuel ?? 0, settings)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('order_cost_labor')}:</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.cost_breakdown?.labor ?? order.cost_breakdown?.roasting_time ?? 0, settings)}
-                </span>
-              </div>
-              {order.cost_breakdown?.overhead != null && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">{t('order_cost_overhead')}:</span>
-                  <span className="font-bold text-foreground">
-                    {formatCurrency(order.cost_breakdown.overhead, settings)}
-                  </span>
-                </div>
-              )}
-              {order.cost_breakdown?.grinding != null && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">{t('order_cost_grinding')}:</span>
-                  <span className="font-bold text-foreground">
-                    {formatCurrency(order.cost_breakdown.grinding, settings)}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-border pt-2.5 mt-2 flex justify-between items-center text-sm">
-              <div className="flex flex-col">
-                <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">{t('order_cost')}</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(order.total_cost, settings)}
-                </span>
-              </div>
-              
-              {(() => {
-                const profit = Number(order.total_price) - Number(order.total_cost);
-                const margin = Number(order.total_price) > 0 ? (profit / Number(order.total_price)) * 100 : 0;
-                const isPositive = profit >= 0;
-                return (
-                  <div className="text-right flex gap-3 items-center">
-                    <div className="flex flex-col items-end">
-                      <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">{t('order_profit')}</span>
-                      <span className={`font-bold ${isPositive ? 'text-emerald-600' : 'text-red-600'}`}>
-                        {isPositive ? '+' : ''}{formatCurrency(profit, settings)}
-                      </span>
-                    </div>
-                    <div className="flex flex-col items-end">
-                      <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">{t('order_margin')}</span>
-                      <StatusBadge tone={isPositive ? 'emerald' : 'danger'} className="font-bold">
-                        {margin.toFixed(1)}%
-                      </StatusBadge>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-        )}
-
-        {/* Notes */}
-        {order.origin_notes && (
-          <div>
-            <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">
-              {t('order_form_origin_notes')}
-            </div>
-            <div className="bg-card p-3 rounded-lg border border-border text-sm text-foreground italic">
-              &quot;{order.origin_notes}&quot;
-            </div>
-          </div>
-        )}
-
-        {order.pos_reference && (
-          <div className="flex justify-between text-sm">
-            <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">{t('order_form_pos_reference')}</span>
-            <span className="font-bold text-foreground">{order.pos_reference}</span>
-          </div>
+        {delivery.status !== 'delivered' && (
+          <Button variant="outline" onClick={() => setIsAdding(true)} className="w-full gap-2 max-md:min-h-11">
+            <Plus className="h-4 w-4" />
+            {t('order_add_coffee')}
+          </Button>
         )}
 
         {/* Customer Contact */}
@@ -377,7 +246,7 @@ export function OrderDetailsModal({
       <div className="flex shrink-0 justify-end gap-2 border-t border-border p-4 max-sm:[&>button]:min-h-11">
           <Button
             variant="ghost"
-            onClick={handleDelete}
+            onClick={() => confirmDelete(lines)}
             disabled={deleteMutation.isPending}
             className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20 gap-2 mr-auto"
           >
@@ -387,13 +256,15 @@ export function OrderDetailsModal({
           <Button variant="outline" onClick={onClose} className="text-foreground">
             {t('order_close')}
           </Button>
-          <Button
-            onClick={() => setIsEditing(true)}
-            className="bg-coffee-fruit hover:bg-warm-roast text-white gap-2"
-          >
-            <Edit className="h-4 w-4" />
-            {t('order_form_edit')}
-          </Button>
+          {isSingle && (
+            <Button
+              onClick={() => setEditing(order)}
+              className="bg-coffee-fruit hover:bg-warm-roast text-white gap-2"
+            >
+              <Edit className="h-4 w-4" />
+              {t('order_form_edit')}
+            </Button>
+          )}
       </div>
 
       <GenericModal

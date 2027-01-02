@@ -65,8 +65,10 @@ export type OrderRecord = {
   delivered_at?: string | null
   paid_at?: string | null
   deleted_at?: string | null
-  /** What the roasting app deducted when the order was picked; null = not picked. */
-  picking?: OrderPicking | null
+  /** What the roasting app deducted each time something was packed. Read it with `pickedParts`. */
+  picking?: OrderPicking[] | Omit<OrderPicking, 'pedido_id'> | null
+  /** First line of the order this one is delivered with; null = it is the first or the only one. */
+  delivery_id?: string | null
 }
 
 // Joined type for order + customer
@@ -94,6 +96,8 @@ export type OrderInsertParams = {
   company_name?: string | null
   partner_id?: string | null
   pos_reference?: string | null
+  /** Any line of the order this one joins. */
+  delivery_id?: string | null
 }
 
 export type OrderUpdateParams = Partial<OrderInsertParams>

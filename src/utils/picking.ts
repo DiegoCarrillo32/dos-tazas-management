@@ -1,4 +1,5 @@
-import type { RoastAppContainer } from '@/types/roastApp'
+import type { OrderRecord } from '@/types'
+import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
 
 /** Our preparation methods, as the roasting app names the grinds. */
 const GRINDS: Record<string, string> = {
@@ -27,11 +28,23 @@ interface PickableOrder {
 export const bagGrams = (order: Pick<PickableOrder, 'amount_grams' | 'bag_count'>) =>
   Math.round(order.amount_grams / (order.bag_count || 1))
 
+/** Every time something of this line was packed. The first orders saved a single one, under the order's own id. */
+export function pickedParts(order: Pick<OrderRecord, 'id' | 'picking'>): OrderPicking[] {
+  if (!order.picking) return []
+  return Array.isArray(order.picking) ? order.picking : [{ pedido_id: order.id, ...order.picking }]
+}
+
+export const partBags = (part: OrderPicking) => part.salidas.reduce((sum, s) => sum + (s.bolsas ?? 0), 0)
+
+export const pickedBags = (order: Pick<OrderRecord, 'id' | 'picking'>) =>
+  pickedParts(order).reduce((sum, part) => sum + partBags(part), 0)
+
 /** `salidas` for the roasting app. Throws a dictionary key when the parts don't fit the order. */
-export function buildSalidas(order: PickableOrder, parts: PickPart[]) {
+export function buildSalidas(order: PickableOrder, parts: PickPart[], bagsLeft = order.bag_count || 1) {
   const molienda = GRINDS[order.preparation_method]
   if (!molienda) throw new Error('pick_unknown_grind')
-  if (parts.reduce((sum, p) => sum + p.bags, 0) !== (order.bag_count || 1)) throw new Error('pick_bags_mismatch')
+  const bags = parts.reduce((sum, p) => sum + p.bags, 0)
+  if (bags < 1 || bags > bagsLeft) throw new Error('pick_bags_mismatch')
 
   return parts
     .filter((p) => p.bags > 0 || p.grams)

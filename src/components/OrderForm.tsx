@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { CustomerForm } from "@/components/CustomerForm";
 import { FormCard } from "@/components/ui/form-card";
 import { GenericModal } from "@/components/ui/GenericModal";
-import type { CustomerRecord, FulfillmentStatus, OrderInsertParams, InventoryRecord, UserSettingsRecord } from "@/types";
+import type { CustomerRecord, FulfillmentStatus, OrderInsertParams, OrderWithCustomer, InventoryRecord, UserSettingsRecord } from "@/types";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders, useRoastAppStock } from '@/hooks/queries';
 import { errorText, type DictionaryKey } from "@/i18n/dictionaries";
@@ -45,6 +45,8 @@ interface OrderFormProps {
   onSuccess?: () => void;
   onCancel?: () => void;
   isB2B?: boolean;
+  /** Any line of the order this coffee belongs to, which already says who the customer is. */
+  joins?: OrderWithCustomer;
 }
 
 export function OrderForm({
@@ -55,8 +57,12 @@ export function OrderForm({
   onSuccess,
   onCancel,
   isB2B = false,
+  joins: initialJoins,
 }: OrderFormProps) {
   const { t } = useTranslation();
+  // Saving with "add another coffee" goes on here, with a new line of that order.
+  const [joins, setJoins] = useState<{ id: string; customer?: string } | undefined>(initialJoins && { id: initialJoins.id, customer: initialJoins.customers?.full_name });
+  const addsAnother = useRef(false);
 
   const [customersList, setCustomersList] = useState(initialCustomers);
   const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
@@ -92,7 +98,7 @@ export function OrderForm({
           partner_id: initialData.partner_id || undefined,
         }
       : {
-          customer_id: isB2B ? "B2B_AUTO" : "",
+          customer_id: initialJoins?.customer_id ?? (isB2B ? "B2B_AUTO" : ""),
           inventory_id: undefined,
           preparation_method: "Whole Bean",
           roast_level: "Medium",
@@ -102,8 +108,8 @@ export function OrderForm({
           total_price: undefined,
           origin_notes: "",
           pos_reference: "",
-          company_name: "",
-          partner_id: undefined,
+          company_name: initialJoins?.company_name ?? "",
+          partner_id: initialJoins?.partner_id ?? undefined,
         },
   });
 
@@ -218,9 +224,17 @@ export function OrderForm({
       partner_id: data.partner_id || null,
     };
 
-    const onMutationSuccess = (result?: { stock_went_negative?: boolean }) => {
+    const onMutationSuccess = (result?: { id?: string; stock_went_negative?: boolean }) => {
       toast.success(initialData?.id ? t('of_order_updated') : t('of_order_created'));
       if (result?.stock_went_negative && !roastApp?.enabled) toast.warning(t('order_stock_negative'));
+      if (addsAnother.current && result?.id) {
+        setJoins({ id: result.id, customer: joins?.customer ?? customersList.find((c) => c.id === data.customer_id)?.full_name });
+        setRepeatedId(null);
+        reset({ ...data, inventory_id: undefined, amount_grams: undefined, bag_count: 1, total_price: undefined, origin_notes: "", pos_reference: "" });
+        setBagSize("");
+        setBagCount("1");
+        return;
+      }
       if (onSuccess) onSuccess();
       if (!onSuccess && !initialData) {
         reset();
@@ -239,7 +253,7 @@ export function OrderForm({
       );
     } else {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      createMutation.mutate(payload as any, {
+      createMutation.mutate({ ...payload, delivery_id: joins?.id } as any, {
         onSuccess: onMutationSuccess,
         onError: onMutationError,
       });
@@ -254,7 +268,7 @@ export function OrderForm({
     document.getElementById(id)?.focus();
   };
 
-  const title = initialData?.id ? t('order_form_edit') : t('order_form_new');
+  const title = initialData?.id ? t('order_form_edit') : joins ? t('order_add_coffee') : t('order_form_new');
 
   const footer = (
     <>
@@ -269,16 +283,32 @@ export function OrderForm({
           {t('cancel')}
         </Button>
       )}
+      {!initialData?.id && (
+        <Button
+          // Not a submit button: Enter would press it, being the form's first.
+          type="button"
+          variant="outline"
+          disabled={isPending}
+          onClick={(e) => {
+            addsAnother.current = true;
+            e.currentTarget.form?.requestSubmit();
+          }}
+          className="text-expresso max-sm:order-first max-sm:min-w-full"
+        >
+          {t('order_form_save_add')}
+        </Button>
+      )}
       <Button
         type="submit"
         disabled={isPending}
+        onClick={() => { addsAnother.current = false }}
         className="bg-coffee-fruit hover:bg-warm-roast text-white"
       >
         {isPending
           ? t('loading')
           : initialData?.id
             ? t('order_form_update')
-            : t('order_form_create')}
+            : t(joins ? 'order_add_coffee' : 'order_form_create')}
       </Button>
     </>
   );
@@ -288,7 +318,13 @@ export function OrderForm({
     <form onSubmit={handleSubmit(onSubmit, focusFirstError)} className="w-full">
       <FormCard title={title} footer={footer}>
 
-        {!isB2B && (
+        {joins?.customer && (
+          <p className="text-expresso">
+            {t('order_form_for')} <span className="font-bold">{joins.customer}</span>
+          </p>
+        )}
+
+        {!isB2B && !joins && (
           <div className="space-y-2">
             <div className="flex justify-between items-center">
               <Label htmlFor="customer_id" className="text-expresso font-bold tracking-tight">
@@ -549,6 +585,8 @@ export function OrderForm({
               {t('order_form_total_price').replace('{symbol}', settings?.currency_symbol || '$')} <span className="text-red-500">*</span>
             </Label>
             <Input
+              // A new line starts without the price of the one before.
+              key={joins?.id}
               id="total_price"
               type="number"
               inputMode="decimal"
@@ -606,7 +644,7 @@ export function OrderForm({
             />
           </div>
 
-          {isB2B && (
+          {isB2B && !joins && (
             <div className="space-y-4 col-span-2 mt-2">
               <div className="space-y-2 border border-warm-roast/10 bg-warm-roast/5 p-4 rounded-xl">
                 <Label htmlFor="partner_id" className="text-expresso font-bold">

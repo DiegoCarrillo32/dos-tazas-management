@@ -363,11 +363,11 @@ function usePickingMutation<T, R>(run: (input: T) => Promise<{ data?: R; serverE
 
 export const usePickOrder = () => usePickingMutation((input: { id: string; parts: PickPart[] }) => pickOrder(input))
 
-export const useUndoPick = () => usePickingMutation((id: string) => undoPick({ id }))
+export const useUndoPick = () => usePickingMutation((input: { id: string; pedidoId: string }) => undoPick(input))
 
 export function usePrintStickers() {
   return useMutation({
-    mutationFn: async (input: { id: string; partId?: number }) => {
+    mutationFn: async (input: { id: string; pedidoId: string; partId?: number }) => {
       const res = await printStickers(input)
       if (res?.serverError) throw new Error(res.serverError)
       if (res?.validationErrors) throw new Error("Validation Error")

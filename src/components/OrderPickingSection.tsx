@@ -13,88 +13,89 @@ import { usePickOrder, usePrintStickers, useRoastAppStock, useStickerPrinter, us
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { errorText } from '@/i18n/dictionaries'
 import { formatKg, formatRoastDates } from '@/lib/format'
-import { bagGrams, containersFor, suggestBags } from '@/utils/picking'
+import { bagGrams, containersFor, partBags, pickedBags, pickedParts, suggestBags } from '@/utils/picking'
 import type { OrderWithCustomer } from '@/types'
 import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
 
-/** Pick an order from the roasting app's containers, or undo it. Nothing when picking is off. */
-export function OrderPickingSection({ order, onPick, onDone }: {
+/** What was packed of a line, each time with its stickers and undo, and the button for what's left. Nothing when picking is off. */
+export function OrderPickingSection({ order, onPick }: {
   order: OrderWithCustomer
   onPick: () => void
-  onDone?: () => void
 }) {
   const { t } = useTranslation()
   const { data, isError, refetch } = useRoastAppStock()
-  const undo = useUndoPick()
-  const [confirming, setConfirming] = useState(false)
 
   if (isError) return <LoadError onRetry={() => refetch()} />
   if (!data?.enabled || !data.picking) return null
 
-  if (order.picking) {
-    return (
-      <div className="bg-card rounded-lg p-4 border border-border space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-heading text-base text-expresso flex items-center gap-2">
-            <PackageCheck className="h-4 w-4 text-coffee-fruit" />
-            {t('pick_done')}
-          </h3>
-          <span className="text-xs text-expresso/60">{new Date(order.picking.fecha).toLocaleString()}</span>
-        </div>
-        {order.picking.salidas.map((part) => (
-          <div key={part.id} className="text-sm text-expresso">
-            <div className="flex justify-between gap-2">
-              <span className="font-bold">{part.envase} · {part.cafe ?? '—'}</span>
-              <span className="font-bold shrink-0">{part.gramos} g</span>
-            </div>
-            <div className="text-xs text-expresso/60">
-              {t('roast_app_col_roasted')} {formatRoastDates(part.tostado)}
-              {part.batches.length > 0 && ` · ${part.batches.map((b) => b.codigo).join(', ')}`}
-            </div>
-          </div>
-        ))}
-        <StickerPrinting order={order} picking={order.picking} />
+  return (
+    <>
+      {pickedParts(order).map((part) => <PickedPart key={part.pedido_id} order={order} part={part} />)}
+      {order.fulfillment_status === 'pending' && (
         <Button
-          variant="outline"
-          size="sm"
-          disabled={undo.isPending}
-          onClick={() => setConfirming(true)}
-          className="gap-2 max-md:min-h-11"
+          onClick={onPick}
+          className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
         >
-          <Undo2 className="h-4 w-4" />
-          {t('pick_undo')}
+          <PackageCheck className="h-5 w-5" />
+          {t(order.picking ? 'pick_rest' : 'order_next_pick')}
         </Button>
-        <GenericModal
-          isOpen={confirming}
-          onClose={() => setConfirming(false)}
-          title={t('pick_undo')}
-          confirmText={t('pick_undo')}
-          cancelText={t('cancel')}
-          confirmVariant="destructive"
-          onConfirm={() => undo.mutate(order.id, {
-            onSuccess: () => {
-              toast.success(t('pick_undone'))
-              onDone?.()
-            },
-            onError: (err) => toast.error(errorText(t, err, 'order_update_failed')),
-          })}
-        >
-          <p>{t('pick_undo_confirm')}</p>
-        </GenericModal>
-      </div>
-    )
-  }
+      )}
+    </>
+  )
+}
 
-  if (order.fulfillment_status !== 'pending') return null
+function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPicking }) {
+  const { t } = useTranslation()
+  const undo = useUndoPick()
+  const [confirming, setConfirming] = useState(false)
 
   return (
-    <Button
-      onClick={onPick}
-      className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
-    >
-      <PackageCheck className="h-5 w-5" />
-      {t('pick_title')}
-    </Button>
+    <div className="bg-card rounded-lg p-4 border border-border space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-heading text-base text-expresso flex items-center gap-2">
+          <PackageCheck className="h-4 w-4 text-coffee-fruit" />
+          {t('pick_done')}
+        </h3>
+        <span className="text-xs text-expresso/60">{new Date(part.fecha).toLocaleString()}</span>
+      </div>
+      {part.salidas.map((out) => (
+        <div key={out.id} className="text-sm text-expresso">
+          <div className="flex justify-between gap-2">
+            <span className="font-bold">{out.envase} · {out.cafe ?? '—'}</span>
+            <span className="font-bold shrink-0">{out.gramos} g</span>
+          </div>
+          <div className="text-xs text-expresso/60">
+            {t('roast_app_col_roasted')} {formatRoastDates(out.tostado)}
+            {out.batches.length > 0 && ` · ${out.batches.map((b) => b.codigo).join(', ')}`}
+          </div>
+        </div>
+      ))}
+      <StickerPrinting order={order} picking={part} />
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={undo.isPending}
+        onClick={() => setConfirming(true)}
+        className="gap-2 max-md:min-h-11"
+      >
+        <Undo2 className="h-4 w-4" />
+        {t('pick_undo')}
+      </Button>
+      <GenericModal
+        isOpen={confirming}
+        onClose={() => setConfirming(false)}
+        title={t('pick_undo')}
+        confirmText={t('pick_undo')}
+        cancelText={t('cancel')}
+        confirmVariant="destructive"
+        onConfirm={() => undo.mutateAsync({ id: order.id, pedidoId: part.pedido_id }).then(
+          () => toast.success(t('pick_undone')),
+          (err: Error) => toast.error(errorText(t, err, 'order_update_failed'))
+        )}
+      >
+        <p>{t('pick_undo_confirm')}</p>
+      </GenericModal>
+    </div>
   )
 }
 
@@ -105,14 +106,14 @@ function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking
   const { isPending, print } = useStickerPrint()
   // A part without bags only topped up another one's.
   const parts = picking.salidas.filter((part) => part.bolsas)
-  const total = parts.reduce((sum, part) => sum + (part.bolsas ?? 0), 0)
+  const total = partBags(picking)
   if (total === 0) return null
 
   return (
     <div className="space-y-2">
       <Button
         disabled={isPending}
-        onClick={() => print({ id: order.id })}
+        onClick={() => print({ id: order.id, pedidoId: picking.pedido_id })}
         className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
       >
         <Printer className="h-5 w-5" />
@@ -127,7 +128,7 @@ function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking
               variant="outline"
               size="sm"
               disabled={isPending}
-              onClick={() => print({ id: order.id, partId: part.id })}
+              onClick={() => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id })}
               className="gap-2 max-md:min-h-11"
             >
               <Printer className="h-4 w-4" />
@@ -144,7 +145,7 @@ function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking
 function useStickerPrint() {
   const { t } = useTranslation()
   const { mutateAsync, isPending } = usePrintStickers()
-  const print = (input: { id: string; partId?: number }) =>
+  const print = (input: { id: string; pedidoId: string; partId?: number }) =>
     mutateAsync(input).then(
       () => toast.success(t('print_sent')),
       (err: Error) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed'))
@@ -154,8 +155,26 @@ function useStickerPrint() {
 
 interface PickOrderFormProps {
   order: OrderWithCustomer
+  /** Which of the order's lines this is, e.g. 1/2. */
+  step?: string
   onCancel: () => void
   onSuccess: () => void
+}
+
+/** Pack an order's lines one after another. Closing halfway keeps what was packed. */
+export function PickDeliveryForm({ lines, onClose }: { lines: OrderWithCustomer[]; onClose: () => void }) {
+  // Fixed on opening: the list changes as its lines get packed.
+  const [pending] = useState(() => lines.filter((l) => l.fulfillment_status === 'pending'))
+  const [step, setStep] = useState(0)
+  return (
+    <PickOrderForm
+      key={step}
+      order={pending[step]}
+      step={pending.length > 1 ? `${step + 1}/${pending.length}` : undefined}
+      onCancel={onClose}
+      onSuccess={() => (step + 1 < pending.length ? setStep(step + 1) : onClose())}
+    />
+  )
 }
 
 export function PickOrderForm(props: PickOrderFormProps) {
@@ -171,11 +190,11 @@ export function PickOrderForm(props: PickOrderFormProps) {
   return <PickForm {...props} containers={containersFor(props.order.inventory_id, data.containers, data.lotCoffees)} />
 }
 
-function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps & { containers: RoastAppContainer[] }) {
+function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFormProps & { containers: RoastAppContainer[] }) {
   const { t } = useTranslation()
   const pick = usePickOrder()
   const { print } = useStickerPrint()
-  const bagCount = order.bag_count || 1
+  const bagCount = (order.bag_count || 1) - pickedBags(order)
   const [rows, setRows] = useState<Record<string, { bags: string; grams: string }>>(() => {
     const bags = suggestBags(containers, bagCount, bagGrams(order))
     return Object.fromEntries(containers.map((c, i) => [c.codigo, { bags: String(bags[i] || ''), grams: '' }]))
@@ -194,9 +213,10 @@ function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps
   const submit = () =>
     pick.mutate({ id: order.id, parts: parts.filter((p) => p.bags > 0 || p.grams) }, {
       onSuccess: (result) => {
-        const action = { label: t('print_action'), onClick: () => { print({ id: order.id }) } }
+        const pedidoId = result?.pedidoId ?? ''
+        const action = { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId }) } }
         if (result?.recovered) toast.warning(t('pick_recovered'), { action })
-        else toast.success(t('pick_success'), { action })
+        else toast.success(t(assigned < bagCount ? 'pick_success_part' : 'pick_success'), { action })
         onSuccess()
       },
       onError: (err) => toast.error(errorText(t, err, 'pick_failed')),
@@ -204,13 +224,13 @@ function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps
 
   return (
     <FormCard
-      title={t('pick_title')}
+      title={step ? `${t('pick_title')} · ${step}` : t('pick_title')}
       footer={
         <>
           <Button variant="outline" onClick={onCancel}>{t('cancel')}</Button>
           <Button
             onClick={submit}
-            disabled={pick.isPending || assigned !== bagCount}
+            disabled={pick.isPending || assigned < 1 || assigned > bagCount}
             className="bg-coffee-fruit hover:bg-warm-roast text-white"
           >
             {t('pick_title')}
@@ -270,8 +290,9 @@ function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps
               </div>
             </div>
           ))}
-          <p className={assigned === bagCount ? 'text-sm font-bold text-expresso' : 'text-sm font-bold text-coffee-fruit'}>
+          <p className={assigned <= bagCount ? 'text-sm font-bold text-expresso' : 'text-sm font-bold text-coffee-fruit'}>
             {t('pick_assigned').replace('{done}', String(assigned)).replace('{total}', String(bagCount))}
+            {assigned > 0 && assigned < bagCount && ` · ${t('pick_part_hint')}`}
           </p>
           <p className="text-xs text-expresso/60">{t('pick_scale_hint')}</p>
         </>

@@ -59,7 +59,7 @@ export function FormCard({ inline = false, title, children, footer }: FormCardPr
             inline
               ? "flex justify-end gap-2 mt-4"
               : cn(
-                  "flex justify-end gap-3 border-t border-warm-roast/10 bg-expresso/5 p-4 m-0 shrink-0",
+                  "flex flex-wrap justify-end gap-3 border-t border-warm-roast/10 bg-expresso/5 p-4 m-0 shrink-0",
                   // Clear the home indicator, and give the actions a real target size.
                   "max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11"
                 )

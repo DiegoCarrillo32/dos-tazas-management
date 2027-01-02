@@ -39,8 +39,10 @@ export interface RoastAppPickPart {
   batches: { codigo: string; pct: number }[]
 }
 
-/** Saved in `orders.picking`. */
+/** One time something of a line was packed; `orders.picking` keeps them all. */
 export interface OrderPicking {
+  /** Its id in the roasting app. */
+  pedido_id: string
   fecha: string
   salidas: RoastAppPickPart[]
 }
