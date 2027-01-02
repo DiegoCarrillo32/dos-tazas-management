@@ -174,30 +174,30 @@ describe('undoPick', () => {
 describe('printStickers', () => {
   beforeEach(() => { order = { ...order, picking: [picking], fulfillment_status: 'roasted' } })
 
-  it('prints one per bag without a body, or a single one of a part', async () => {
+  it('prints one per bag, or a single one of a part, in the shape chosen', async () => {
     fetchMock.mockImplementation(async () => Response.json({}))
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.data).toEqual({ success: true })
-    await printStickers({ id: ID, pedidoId: PART, partId: 5 })
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.data).toEqual({ success: true })
+    await printStickers({ id: ID, pedidoId: PART, partId: 5, shape: 'vertical' })
     expect(fetchMock.mock.calls[0][0]).toMatch(`/salidas/${PART}/imprimir`)
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: undefined })
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 1 }] })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 4, tipo: 'cafe', sentido: 'vertical' }] })
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 1, tipo: 'cafe', sentido: 'vertical' }] })
   })
 
   it('asks once and does not invite to retry when there is no answer', async () => {
     fetchMock.mockRejectedValue(new Error('timeout'))
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.serverError).toBe('print_no_answer')
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('print_no_answer')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('shows why when the printer is off', async () => {
     fetchMock.mockResolvedValue(Response.json({ detail: 'La impresora está apagada.' }, { status: 409 }))
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.serverError).toBe('La impresora está apagada.')
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('La impresora está apagada.')
   })
 
   it("refuses orders that aren't picked and parts of another one", async () => {
-    expect((await printStickers({ id: ID, pedidoId: PART, partId: 99 }))?.serverError).toBe('print_not_picked')
+    expect((await printStickers({ id: ID, pedidoId: PART, partId: 99, shape: 'vertical' }))?.serverError).toBe('print_not_picked')
     order.picking = null
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.serverError).toBe('print_not_picked')
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('print_not_picked')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

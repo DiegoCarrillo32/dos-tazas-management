@@ -145,7 +145,7 @@ export function OrderForm({
   // The order stores the total grams; the form asks for one bag's.
   const [bagCount, setBagCount] = useState(String(initialData?.bag_count || 1));
   const [bagSize, setBagSize] = useState(
-    initialData ? String(Math.round(initialData.amount_grams / (initialData.bag_count || 1))) : ""
+    initialData?.amount_grams ? String(Math.round(initialData.amount_grams / (initialData.bag_count || 1))) : ""
   );
   const setBags = (size: string, count: string) => {
     setBagSize(size);

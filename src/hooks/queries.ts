@@ -368,7 +368,7 @@ export const useUndoPick = () => usePickingMutation((input: { id: string; pedido
 
 export function usePrintStickers() {
   return useMutation({
-    mutationFn: async (input: { id: string; pedidoId: string; partId?: number }) => {
+    mutationFn: async (input: { id: string; pedidoId: string; partId?: number; shape: 'vertical' | 'horizontal' }) => {
       const res = await printStickers(input)
       if (res?.serverError) throw new Error(res.serverError)
       if (res?.validationErrors) throw new Error("Validation Error")

@@ -1,22 +1,29 @@
-import type { DictionaryKey } from '@/i18n/dictionaries'
 import type { OrderWithCustomer } from '@/types'
 import { bagGrams, pickedBags, type PickPart } from '@/utils/picking'
 
-/** Equal bags taken out of a container, and the orders they go to. */
-export interface BoxRow {
+/** What a line gets out of one container. */
+export interface Share {
+  /** Bags filled whole. */
+  bags: number
+  /** What the scale read for those bags. Without it, their weight is deducted. */
+  grams: number | null
+  /** Grams of one more bag, when the coffee wasn't enough to fill it. */
+  start: number
+  /** Grams that finish a bag started in another container. */
+  finish: number
+}
+
+/** Coffee taken out of a container at once, and the order lines it goes to. */
+export interface Take {
   id: string
   container: string
   coffeeId: string
-  bags: number
-  bagG: number
-  grind: string
-  /** What the scale read for all the row's bags. Without it, their weight is deducted. */
-  grams: number | null
-  /** The rest of a single bag, out of another container. */
-  topUp: { container: string; grams: number } | null
-  /** Order line id → bags. */
-  to: Record<string, number>
+  grams: number
+  /** Order line id → its share. */
+  to: Record<string, Share>
 }
+
+export const NO_SHARE: Share = { bags: 0, grams: null, start: 0, finish: 0 }
 
 /** What a container's QR says: its number, or that it's on green coffee. */
 export function readContainerCode(text: string): { number: number } | 'green' | null {
@@ -28,67 +35,64 @@ export function readContainerCode(text: string): { number: number } | 'green' | 
 
 const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0)
 
-/** Grams the rows take out of a container. */
-export const gramsTaken = (container: string, rows: BoxRow[]) =>
-  sum(rows.map((r) =>
-    (r.container === container ? r.grams ?? r.bags * r.bagG : 0) +
-    (r.topUp?.container === container ? r.topUp.grams : 0)
-  ))
+const shareBags = (share?: Share) => (share ? share.bags + (share.start > 0 ? 1 : 0) : 0)
 
-export const bagsGiven = (row: BoxRow) => sum(Object.values(row.to))
+/** Coffee of the take that nobody has yet, by the bags' weight: the scale's few grams don't count here. */
+export const gramsToShare = (take: Take, lines: OrderWithCustomer[]) =>
+  take.grams - sum(Object.entries(take.to).map(([id, share]) => {
+    const line = lines.find((l) => l.id === id)
+    return (line ? share.bags * bagGrams(line) : 0) + share.start + share.finish
+  }))
 
 /** Bags the line still needs, besides the ones already given to it here. */
-export const bagsMissing = (line: OrderWithCustomer, rows: BoxRow[]) =>
-  (line.bag_count || 1) - pickedBags(line) - sum(rows.map((r) => r.to[line.id] ?? 0))
+export const bagsMissing = (line: OrderWithCustomer, takes: Take[]) =>
+  (line.bag_count || 1) - pickedBags(line) - sum(takes.map((t) => shareBags(t.to[line.id])))
 
-/** Why these bags can't go to this line. */
-export function mismatch(row: BoxRow, line: OrderWithCustomer): DictionaryKey | null {
-  if (line.inventory_id !== row.coffeeId) return 'box_other_coffee'
-  if (bagGrams(line) !== row.bagG) return 'box_other_size'
-  if (line.preparation_method !== row.grind) return 'box_other_grind'
-  return null
-}
+/** Grams left to finish the bags that were started for the line. */
+export const gramsToFinish = (line: OrderWithCustomer, takes: Take[]) =>
+  sum(takes.map((t) => {
+    const share = t.to[line.id]
+    return share ? (share.start > 0 ? bagGrams(line) - share.start : 0) - share.finish : 0
+  }))
 
-/** Take back bags from lines that no longer need them: packed, changed or deleted since the draft was saved. */
-export function dropStale(rows: BoxRow[], pending: OrderWithCustomer[]): BoxRow[] {
-  const kept: BoxRow[] = []
-  for (const row of rows) {
-    const to: BoxRow['to'] = {}
-    for (const [id, bags] of Object.entries(row.to)) {
-      const line = pending.find((l) => l.id === id)
-      const fits = line && !mismatch(row, line) ? Math.min(bags, bagsMissing(line, kept)) : 0
-      if (fits > 0) to[id] = fits
+const without = (takes: Take[], lineId: string) =>
+  takes.map((t) => ({ ...t, to: Object.fromEntries(Object.entries(t.to).filter(([id]) => id !== lineId)) }))
+
+/**
+ * Keep the shares that still make sense: not those of lines that were packed,
+ * changed or deleted since, nor grams that finish a bag nobody started.
+ */
+export function tidy(takes: Take[], pending: OrderWithCustomer[]): Take[] {
+  let kept = takes
+  for (const id of new Set(takes.flatMap((t) => Object.keys(t.to)))) {
+    const line = pending.find((l) => l.id === id)
+    if (!line || bagsMissing(line, kept) < 0 || takes.some((t) => t.to[id] && t.coffeeId !== line.inventory_id)) {
+      kept = without(kept, id)
+    } else if (gramsToFinish(line, kept) < 0) {
+      kept = kept.map((t) => (t.to[id] ? { ...t, to: { ...t.to, [id]: { ...t.to[id], finish: 0 } } } : t))
     }
-    kept.push({ ...row, to })
   }
   return kept
 }
 
 /** What to take out of each container for each line. */
-export function partsByLine(rows: BoxRow[]): { id: string; parts: PickPart[] }[] {
-  const lines = new Map<string, Map<string, { bags: number; grams: number; weighed: boolean }>>()
-  const add = (id: string, container: string, bags: number, grams: number, weighed: boolean) => {
-    const parts = lines.get(id) ?? new Map()
-    const part = parts.get(container) ?? { bags: 0, grams: 0, weighed: false }
-    parts.set(container, { bags: part.bags + bags, grams: part.grams + grams, weighed: part.weighed || weighed })
-    lines.set(id, parts)
-  }
-
-  for (const row of rows) {
-    const total = row.grams ?? row.bags * row.bagG
-    const upTo = (bags: number) => Math.round((total * bags) / row.bags)
-    let given = 0
-    for (const [id, bags] of Object.entries(row.to)) {
-      if (bags < 1) continue
-      // Counted from the start, so that the shares add up to what was weighed.
-      add(id, row.container, bags, upTo(given + bags) - upTo(given), row.grams !== null)
-      if (row.topUp) add(id, row.topUp.container, 0, row.topUp.grams, true)
-      given += bags
+export function partsByLine(takes: Take[], lines: OrderWithCustomer[]): { id: string; parts: PickPart[] }[] {
+  return lines.flatMap((line) => {
+    const parts = new Map<string, { bags: number; grams: number; weighed: boolean }>()
+    for (const take of takes) {
+      const share = take.to[line.id]
+      if (!share) continue
+      const part = parts.get(take.container) ?? { bags: 0, grams: 0, weighed: false }
+      parts.set(take.container, {
+        bags: part.bags + shareBags(share),
+        grams: part.grams + (share.grams ?? share.bags * bagGrams(line)) + share.start + share.finish,
+        weighed: part.weighed || share.grams !== null || share.start > 0 || share.finish > 0,
+      })
     }
-  }
-
-  return [...lines].map(([id, parts]) => ({
-    id,
-    parts: [...parts].map(([container, p]) => ({ container, bags: p.bags, grams: p.weighed ? p.grams : null })),
-  }))
+    const used = [...parts].filter(([, part]) => part.grams > 0)
+    return used.length === 0 ? [] : [{
+      id: line.id,
+      parts: used.map(([container, part]) => ({ container, bags: part.bags, grams: part.weighed ? part.grams : null })),
+    }]
+  })
 }
