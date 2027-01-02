@@ -103,26 +103,29 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
     setTakes([open, ...takes.filter((take) => take !== open)])
   }
 
-  const addNew = (take: Take, params: OrderInsertParams, customer: string) => {
+  const addNew = (take: Take, orders: OrderInsertParams[], customer: string) => {
     setCreatingFor(null)
-    const line = {
-      ...params,
-      id: crypto.randomUUID(),
-      order_date: new Date().toISOString(),
-      fulfillment_status: 'pending',
-      payment_status: 'pending',
-      picking: null,
-      customers: { full_name: customer, phone: null },
-      inventory: params.inventory_id ? { item_name: coffeeName(params.inventory_id) } : null,
-    } as OrderWithCustomer
-    const bags = line.inventory_id === take.coffeeId
-      ? Math.min(Math.floor(leftIn(take, pending) / bagGrams(line)), line.bag_count || 1)
-      : 0
-    setDraft({
-      sent: null,
-      news: [...news, { params, line }],
-      takes: bags < 1 ? takes : takes.map((t) => (t.id === take.id ? { ...t, to: { ...t.to, [line.id]: { ...NO_SHARE, bags } } } : t)),
-    })
+    const added: NewOrder[] = []
+    let filled = take
+    for (const order of orders) {
+      // The ones after the first go together with it.
+      const params = { ...order, delivery_id: order.delivery_id ?? added[0]?.line.id ?? null }
+      const line = {
+        ...params,
+        id: crypto.randomUUID(),
+        order_date: new Date().toISOString(),
+        fulfillment_status: 'pending',
+        payment_status: 'pending',
+        picking: null,
+        customers: { full_name: customer, phone: null },
+        inventory: params.inventory_id ? { item_name: coffeeName(params.inventory_id) } : null,
+      } as OrderWithCustomer
+      const left = leftIn(filled, [...pending, ...added.map((n) => n.line)])
+      const bags = line.inventory_id === take.coffeeId ? Math.min(Math.floor(left / bagGrams(line)), line.bag_count || 1) : 0
+      if (bags > 0) filled = { ...filled, to: { ...filled.to, [line.id]: { ...NO_SHARE, bags } } }
+      added.push({ params, line })
+    }
+    setDraft({ sent: null, news: [...news, ...added], takes: takes.map((t) => (t.id === take.id ? filled : t)) })
   }
 
   // `tidy` then takes its bags out of the containers.
@@ -316,7 +319,7 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
               total_price: 0,
             }}
             drafts={news.map((n) => n.line)}
-            onDraft={(params, customer) => addNew(creatingFor, params, customer)}
+            onDraft={(orders, customer) => addNew(creatingFor, orders, customer)}
             onCancel={() => setCreatingFor(null)}
           />
         )}
