@@ -76,16 +76,23 @@ export async function updateSession(request: NextRequest) {
   // Roaster-only routes. Partners keep their own inventory, roasts, analytics,
   // settings, etc. (all user-scoped), but cannot reach the roaster's CRM/team tools.
   const roasterOnlyPrefixes = ['/b2b', '/customers', '/team', '/tracker']
-  if (user && roasterOnlyPrefixes.some(prefix => path.startsWith(prefix))) {
+  // Workers only log their hours, so the order pages send them to the tracker.
+  const isOrderPage = path === '/' || path.startsWith('/history')
+  if (user && (isOrderPage || roasterOnlyPrefixes.some(prefix => path.startsWith(prefix)))) {
     const { data: profile } = await supabase
       .from('user_profiles')
       .select('role')
       .eq('user_id', user.id)
       .single()
 
-    if (profile?.role === 'partner') {
+    if (profile?.role === 'partner' && !isOrderPage) {
       const url = request.nextUrl.clone()
       url.pathname = '/dashboard'
+      return NextResponse.redirect(url)
+    }
+    if (profile?.role === 'worker' && !path.startsWith('/tracker')) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/tracker'
       return NextResponse.redirect(url)
     }
   }

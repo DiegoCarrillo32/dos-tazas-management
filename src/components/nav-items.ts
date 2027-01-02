@@ -103,9 +103,9 @@ export function sectionsForRole(userRole: string): NavSection[] {
       let allowedItems = section.items
 
       if (userRole === "worker") {
-        // Workers only see Orders, Tracker, History and Settings.
+        // Workers only log their hours.
         allowedItems = section.items.filter((item) =>
-          ["nav_dashboard", "nav_tracker", "nav_history", "nav_settings"].includes(item.titleKey)
+          ["nav_tracker", "nav_settings"].includes(item.titleKey)
         )
       } else if (userRole === "partner") {
         allowedItems = section.items.filter((item) => partnerAllowedKeys.includes(item.titleKey))
@@ -128,7 +128,7 @@ export function sectionsForRole(userRole: string): NavSection[] {
  */
 const PRIMARY_BY_ROLE: Record<string, DictionaryKey[]> = {
   roaster: ["nav_dashboard", "nav_inventory", "nav_b2b", "nav_customers"],
-  worker: ["nav_dashboard", "nav_tracker", "nav_history"],
+  worker: ["nav_tracker", "nav_settings"],
   partner: ["nav_partner_dashboard", "nav_partner_roasting", "nav_partner_orders"],
 }
 
