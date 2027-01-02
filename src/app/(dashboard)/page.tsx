@@ -1,15 +1,17 @@
 'use client'
 
-import { useOrders, useCustomers, useInventory, useSettings } from '@/hooks/queries'
+import { useOrders, useCustomers, useInventory, useRoastAppStock, useSettings } from '@/hooks/queries'
 import { OrdersBoard } from '@/components/OrdersBoard'
-import { Button } from '@/components/ui/button'
-import { Plus, FileDown } from 'lucide-react'
+import { Button, buttonVariants } from '@/components/ui/button'
+import Link from 'next/link'
+import { Plus, FileDown, PackageCheck } from 'lucide-react'
 import { OrderForm } from '@/components/OrderForm'
 import { PageSkeleton } from '@/components/Skeletons'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { FormModal } from '@/components/ui/GenericModal'
 import { PageHeader } from '@/components/PageHeader'
 import { exportOrdersPdf } from '@/utils/exportOrdersPdf'
+import { cn } from '@/lib/utils'
 import { LoadError } from '@/components/LoadError'
 
 export default function OrdersPage() {
@@ -18,6 +20,9 @@ export default function OrdersPage() {
   const { data: customers, isLoading: loadingCustomers } = useCustomers()
   const { data: inventoryItems, isLoading: loadingInventory } = useInventory()
   const { data: settings } = useSettings()
+
+  const { data: roastApp } = useRoastAppStock()
+  const canPack = roastApp?.enabled && roastApp.picking
 
   const isLoading = loadingOrders || loadingCustomers || loadingInventory
 
@@ -33,7 +38,7 @@ export default function OrdersPage() {
         title={t('orders_title')}
         subtitle={t('orders_subtitle')}
         action={
-          <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-row-reverse">
+          <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-row-reverse max-sm:flex-wrap">
             <Button
               variant="outline"
               onClick={() => exportOrdersPdf(orders || [], settings, t)}
@@ -55,6 +60,15 @@ export default function OrdersPage() {
             >
               {(close) => <OrderForm customers={customers || []} inventoryItems={coffeeInventory} settings={settings} onSuccess={close} onCancel={close} />}
             </FormModal>
+            {canPack && (
+              <Link
+                href="/pack"
+                className={cn(buttonVariants({ variant: 'outline' }), 'gap-2 rounded-full border-warm-roast/30 px-6 font-bold text-warm-roast max-sm:min-h-11 max-sm:w-full')}
+              >
+                <PackageCheck className="h-5 w-5" />
+                {t('box_title')}
+              </Link>
+            )}
           </div>
         }
       />

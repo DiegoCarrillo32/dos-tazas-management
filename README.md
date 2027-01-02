@@ -42,4 +42,4 @@ The Inventory page shows coffee balances from the roasting app when these server
 
 - `VENTAS_API_KEY`: the read-only key, or the full key once picking is on.
 - `VENTAS_USER_ID`: the id of the account that may see the balances.
-- `VENTAS_ALISTAR`: `true` turns on packing orders from the containers ("Empacar"), which deducts coffee in the roasting app. Pending orders then only become packed (`roasted` in the database) by picking them. Needs the full key.
+- `VENTAS_ALISTAR`: `true` turns on packing orders from the containers ("Empacar"), which deducts coffee in the roasting app. Pending orders then only become packed (`roasted` in the database) by picking them. Needs the full key. It also turns on "Empacar por la caja" (`/pack`), which packs several orders at once starting from the containers.

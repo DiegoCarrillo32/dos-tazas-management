@@ -34,4 +34,4 @@ export function optionLabel(options: OrderOption[], value: string, t: (key: Dict
 }
 
 /** Bag sizes one tap away on the order form, in grams. */
-export const BAG_SIZES = [250, 500, 1000]
+export const BAG_SIZES = [250, 340, 500, 1000]
