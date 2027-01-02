@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { OrderForm } from '@/components/OrderForm'
-import { StickerPrinting, StickerShape, useStickerShape } from '@/components/OrderPickingSection'
+import { StickerPrinting, StickerShape, useStickerShapes } from '@/components/OrderPickingSection'
 import { SampleForm } from '@/components/SampleForm'
 import { useRoll } from '@/components/StickerPreview'
 import { QrScanner } from '@/components/QrScanner'
@@ -557,14 +557,15 @@ function PrintPacked({ packed }: { packed: { line: OrderWithCustomer; part: Orde
   const printing = usePrintStickers()
   const [printedAll, setPrintedAll] = useState(false)
   const { withRoll, rollDialog } = useRoll()
-  const [shape, setShape] = useStickerShape()
+  const { shapeFor, setShape } = useStickerShapes()
+  const sizes = [...new Set(packed.map(({ line }) => bagGrams(line)))].sort((a, b) => a - b)
 
   const printAll = async () => {
     setPrintedAll(true)
     // One call per packing. It stops at the first problem: repeating prints again.
     for (const { line, part } of packed) {
       try {
-        await printing.mutateAsync({ id: line.id, pedidoId: part.pedido_id, shape })
+        await printing.mutateAsync({ id: line.id, pedidoId: part.pedido_id, shape: shapeFor(bagGrams(line)) })
       } catch (err) {
         const error = err instanceof TypeError ? new Error('print_no_answer') : (err as Error)
         toast.error(`${customerName(line)}: ${errorText(t, error, 'print_failed')}`)
@@ -576,7 +577,11 @@ function PrintPacked({ packed }: { packed: { line: OrderWithCustomer; part: Orde
 
   return (
     <>
-      <StickerShape value={shape} onChange={setShape} />
+      <div className="space-y-2">
+        {sizes.map((grams) => (
+          <StickerShape key={grams} grams={grams} value={shapeFor(grams)} onChange={(shape) => setShape(grams, shape)} />
+        ))}
+      </div>
       {packed.length > 1 && (
         <Button
           disabled={printedAll || printer?.ready === false}
@@ -596,7 +601,7 @@ function PrintPacked({ packed }: { packed: { line: OrderWithCustomer; part: Orde
               <p className="text-sm text-expresso">
                 {formatWeight(bagGrams(line))} · {line.inventory?.item_name ?? '—'} · {optionLabel(PREPARATION_METHODS, line.preparation_method, t)}
               </p>
-              <StickerPrinting order={line} picking={part} shape={shape} />
+              <StickerPrinting order={line} picking={part} shape={shapeFor(bagGrams(line))} />
             </div>
           ))}
         </section>
