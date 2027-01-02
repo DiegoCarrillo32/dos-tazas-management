@@ -41,6 +41,8 @@ export interface GenericModalProps {
    * title is still rendered for screen readers.
    */
   variant?: "dialog" | "bare"
+  /** Ignore taps outside, which would throw away a half-filled form. */
+  keepOpenOnOutsidePress?: boolean
 }
 
 export function GenericModal({
@@ -60,6 +62,7 @@ export function GenericModal({
   contentClassName,
   showCloseButton = false,
   variant = "dialog",
+  keepOpenOnOutsidePress = false,
 }: GenericModalProps) {
   const { t } = useTranslation()
   const isAlert = !onConfirm
@@ -73,7 +76,7 @@ export function GenericModal({
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange} disablePointerDismissal={keepOpenOnOutsidePress}>
       {trigger && (React.isValidElement(trigger) ? <DialogTrigger render={trigger} /> : <DialogTrigger>{trigger}</DialogTrigger>)}
       <DialogContent
         showCloseButton={showCloseButton}
@@ -124,7 +127,7 @@ export function FormModal({
   const [open, setOpen] = React.useState(false)
   const close = () => setOpen(false)
   return (
-    <GenericModal {...props} variant="bare" isOpen={open} onOpenChange={setOpen}>
+    <GenericModal {...props} variant="bare" keepOpenOnOutsidePress isOpen={open} onOpenChange={setOpen}>
       {children(close)}
     </GenericModal>
   )
