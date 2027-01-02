@@ -32,7 +32,7 @@ describe('samples', () => {
     await takeSample({ id: ID, container: 'E-01', bags: 3, grams: 50, grind: 'Drip' })
     expect(sent()).toEqual({
       url: '/salidas',
-      body: { pedidos: [{ pedido_id: ID, para: 'Muestra', salidas: [{ envase: 'E-01', bolsas: 3, bolsa_g: 50, molienda: 'drip' }] }] },
+      body: { pedidos: [{ pedido_id: ID, para: 'Muestra', motivo: 'muestra', salidas: [{ envase: 'E-01', bolsas: 3, bolsa_g: 50, molienda: 'drip' }] }] },
     })
   })
 

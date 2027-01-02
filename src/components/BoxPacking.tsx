@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { OrderForm } from '@/components/OrderForm'
 import { StickerPrinting, StickerShape, useStickerShape } from '@/components/OrderPickingSection'
 import { SampleForm } from '@/components/SampleForm'
+import { useRoll } from '@/components/StickerPreview'
 import { QrScanner } from '@/components/QrScanner'
 import { optionLabel, PREPARATION_METHODS } from '@/config/orderOptions'
 import { useOrders, usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter } from '@/hooks/queries'
@@ -496,6 +497,7 @@ function PrintPacked({ packed }: { packed: { line: OrderWithCustomer; part: Orde
   const { data: printer } = useStickerPrinter()
   const printing = usePrintStickers()
   const [printedAll, setPrintedAll] = useState(false)
+  const { withRoll, rollDialog } = useRoll()
   const [shape, setShape] = useStickerShape()
 
   const printAll = async () => {
@@ -519,13 +521,14 @@ function PrintPacked({ packed }: { packed: { line: OrderWithCustomer; part: Orde
       {packed.length > 1 && (
         <Button
           disabled={printedAll || printer?.ready === false}
-          onClick={printAll}
+          onClick={() => withRoll('4x3', printAll)}
           className="min-h-11 w-full gap-2 rounded-full bg-coffee-fruit font-bold text-white hover:bg-warm-roast"
         >
           <Printer className="h-5 w-5" />
           {t('box_print_all')}
         </Button>
       )}
+      {rollDialog}
       {byDelivery(packed, ({ line }) => line).map((group) => (
         <section key={group[0].part.pedido_id} className="space-y-4 rounded-2xl border border-warm-roast/10 bg-card p-4">
           <h2 className="font-heading text-base text-expresso">{customerName(group[0].line)}</h2>

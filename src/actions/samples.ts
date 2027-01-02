@@ -29,7 +29,7 @@ export const takeSample = authActionClient
       { amount_grams: bags * grams, bag_count: bags, preparation_method: grind },
       [{ container, bags, grams: null }]
     )
-    await callRoastApp(keyFor(user.id), '/salidas', { pedidos: [{ pedido_id: id, para: 'Muestra', salidas }] })
+    await callRoastApp(keyFor(user.id), '/salidas', { pedidos: [{ pedido_id: id, para: 'Muestra', motivo: 'muestra', salidas }] })
     return { success: true }
   })
 
