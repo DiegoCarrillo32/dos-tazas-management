@@ -7,6 +7,7 @@ import { orderSchema } from '@/lib/schemas'
 import { B2B_AUTO_CUSTOMER_ID, findOrCreateB2BCustomer } from '@/utils/b2bCustomer'
 import { calculateOrderCosts, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
 import { isPickingEnabled } from '@/lib/roastApp'
+import { withMeasuredLoss } from '@/lib/measuredLoss'
 import { deliveryIdOf } from '@/utils/deliveries'
 import { fetchSettings } from './settings'
 import * as z from 'zod'
@@ -100,7 +101,7 @@ export const createOrder = authActionClient
     ? await resolveB2BCustomer(supabase, user.id, params)
     : params.customer_id
 
-  const settings = await fetchSettings()
+  const settings = await withMeasuredLoss(supabase, user.id, await fetchSettings(), params.inventory_id)
   const bagCount = params.bag_count ?? 1
 
   let costPerKg: number | null = null
@@ -279,10 +280,13 @@ export const updateOrder = authActionClient
   const oldRawGrams = oldOrder.inventory_id && oldOrder.amount_grams
     ? (oldOrder.raw_grams_used ?? Math.round(calculateRawGrams(oldOrder.amount_grams, lossPercentage)))
     : 0
+  const costSettings = costRelevantChange
+    ? await withMeasuredLoss(supabase, user.id, settings, finalInventoryId)
+    : settings
   let newRawGrams = oldOrder.raw_grams_used ?? null
   if (inventoryChanged) {
     newRawGrams = finalInventoryId && finalAmountGrams
-      ? Math.round(calculateRawGrams(finalAmountGrams, lossPercentage))
+      ? Math.round(calculateRawGrams(finalAmountGrams, roastLossPercentage(costSettings)))
       : null
   }
 
@@ -317,7 +321,7 @@ export const updateOrder = authActionClient
     const { costBreakdown, totalCost } = calculateOrderCosts({
       amountGrams: finalAmountGrams ?? 0,
       bagCount: finalBagCount ?? 1,
-      settings,
+      settings: costSettings,
       costPerKg,
       costCurrency,
       bagUnitCost,

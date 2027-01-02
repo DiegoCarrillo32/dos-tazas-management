@@ -24,7 +24,7 @@ export function isPickingEnabled(userId: string): boolean {
 }
 
 /** Without `body` it is a GET; `null` is a POST without one. */
-export async function callRoastApp<T>(key: string, path: string, body?: unknown): Promise<T> {
+export async function callRoastApp<T>(key: string, path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, {
@@ -35,7 +35,7 @@ export async function callRoastApp<T>(key: string, path: string, body?: unknown)
       },
       body: body == null ? undefined : JSON.stringify(body),
       cache: 'no-store',
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (err) {
     console.error(`Roasting app ${path}:`, err)
