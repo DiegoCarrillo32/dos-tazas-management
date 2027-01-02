@@ -41,6 +41,9 @@ export interface RoastAppPickPart {
   batches: { codigo: string; pct: number }[]
 }
 
+/** Bags' stickers go on the 4x3 roll, samples' on the round 2x2 one. A person changes it. */
+export type StickerRoll = '4x3' | '2x2'
+
 /** Coffee taken out as samples, which isn't in any order. */
 export interface RoastAppSample {
   /** Its id as if it were an order. */

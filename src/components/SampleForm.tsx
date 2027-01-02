@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useConfirm } from '@/components/ui/GenericModal'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { StickerPreview, useRoll } from '@/components/StickerPreview'
 import { LoadError } from '@/components/LoadError'
 import { optionLabel, PREPARATION_METHODS } from '@/config/orderOptions'
 import { usePrintSample, useSamples, useStickerPrinter, useTakeSample, useUndoSample } from '@/hooks/queries'
@@ -118,6 +119,7 @@ function TakenSample({ sample }: { sample: RoastAppSample }) {
   const print = usePrintSample()
   const undo = useUndoSample()
   const { confirm, confirmDialog } = useConfirm()
+  const { withRoll, rollDialog } = useRoll()
 
   return (
     <div className="space-y-2 rounded-xl border border-warm-roast/10 bg-warm-roast/5 p-3 text-sm text-expresso">
@@ -125,21 +127,15 @@ function TakenSample({ sample }: { sample: RoastAppSample }) {
         <span className="font-bold">{sample.bags} × {Math.round(sample.grams / sample.bags)} g · {sample.coffee ?? '—'}</span>
         <span className="shrink-0 text-xs text-expresso/60">{sample.container} · {new Date(sample.date).toLocaleDateString()}</span>
       </div>
+      <StickerPreview pedidoId={sample.id} partId={sample.partId} shape="circulo" />
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           disabled={print.isPending || printer?.ready === false}
-          // The printer can't tell which roll it has.
-          onClick={() => confirm({
-            title: t('sample_print').replace('{count}', String(sample.bags)),
-            message: t('sample_roll'),
-            confirmText: t('sample_roll_ready'),
-            cancelText: t('cancel'),
-            onConfirm: () => print.mutate({ id: sample.id, partId: sample.partId, copies: sample.bags }, {
-              onSuccess: () => toast.success(t('print_sent')),
-              onError: (err) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed')),
-            }),
-          })}
+          onClick={() => withRoll('2x2', () => print.mutate({ id: sample.id, partId: sample.partId, copies: sample.bags }, {
+            onSuccess: () => toast.success(t('print_sent')),
+            onError: (err) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed')),
+          }))}
           className="gap-2 bg-warm-roast text-white hover:bg-coffee-fruit max-md:min-h-11"
         >
           <Printer className="h-4 w-4" />
@@ -167,6 +163,7 @@ function TakenSample({ sample }: { sample: RoastAppSample }) {
       </div>
       {printer?.ready === false && <p className="text-xs text-coffee-fruit">{t('sample_printer_off')}</p>}
       {confirmDialog}
+      {rollDialog}
     </div>
   )
 }

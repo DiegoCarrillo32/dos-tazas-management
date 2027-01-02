@@ -79,7 +79,7 @@ import {
 import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from '@/types'
 import { packOrders, printStickers, setLotCoffee, undoPick } from '@/actions/picking'
 import { printSample, takeSample, undoSample } from '@/actions/samples'
-import type { RoastAppStock, RoastAppSample } from '@/types/roastApp'
+import type { RoastAppStock, RoastAppSample, StickerRoll } from '@/types/roastApp'
 import type { PickPart } from '@/utils/picking'
 import type { RepeatableOrder } from '@/utils/repeatOrders'
 
@@ -176,7 +176,7 @@ export function useSamples() {
 
 /** Whether the roastery's printer is on right now. */
 export function useStickerPrinter() {
-  return useQuery<{ ready: boolean }>({
+  return useQuery<{ ready: boolean; lastRoll: StickerRoll | null }>({
     queryKey: queryKeys.stickerPrinter,
     queryFn: () => fetchJson('/api/roast-app/printer'),
   })

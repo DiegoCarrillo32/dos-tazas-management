@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { GenericModal } from '@/components/ui/GenericModal'
 import { FormCard } from '@/components/ui/form-card'
+import { StickerPreview, useRoll } from '@/components/StickerPreview'
 import { LoadError } from '@/components/LoadError'
 import { usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter, useUndoPick } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
@@ -130,7 +131,6 @@ export function StickerShape({ value, onChange }: { value: Shape; onChange: (sha
           {t(shape === 'vertical' ? 'print_vertical' : 'print_horizontal')}
         </Button>
       ))}
-      <span className="text-xs text-expresso/60">{t('print_roll')}</span>
     </div>
   )
 }
@@ -140,16 +140,19 @@ export function StickerPrinting({ order, picking, shape }: { order: OrderWithCus
   const { t } = useTranslation()
   const { data: printer } = useStickerPrinter()
   const { isPending, print } = useStickerPrint()
+  const { withRoll, rollDialog } = useRoll()
   // A part without bags only topped up another one's.
   const parts = picking.salidas.filter((part) => part.bolsas)
   const total = partBags(picking)
   if (total === 0) return null
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
+      {parts.map((part) => <StickerPreview key={part.id} pedidoId={picking.pedido_id} partId={part.id} shape={shape} />)}
+      <p className="text-xs text-expresso/60">{t('print_preview_qr')}</p>
       <Button
         disabled={isPending}
-        onClick={() => print({ id: order.id, pedidoId: picking.pedido_id, shape })}
+        onClick={() => withRoll('4x3', () => print({ id: order.id, pedidoId: picking.pedido_id, shape }))}
         className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
       >
         <Printer className="h-5 w-5" />
@@ -164,7 +167,7 @@ export function StickerPrinting({ order, picking, shape }: { order: OrderWithCus
               variant="outline"
               size="sm"
               disabled={isPending}
-              onClick={() => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id, shape })}
+              onClick={() => withRoll('4x3', () => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id, shape }))}
               className="gap-2 max-md:min-h-11"
             >
               <Printer className="h-4 w-4" />
@@ -173,6 +176,7 @@ export function StickerPrinting({ order, picking, shape }: { order: OrderWithCus
           ))}
         </div>
       )}
+      {rollDialog}
     </div>
   )
 }
@@ -231,6 +235,7 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
   const pick = usePackOrders()
   const { print } = useStickerPrint()
   const [shape] = useStickerShape()
+  const { data: printer } = useStickerPrinter()
   // Fixed on opening, so that trying again never packs a second time.
   const [pedidoId] = useState(() => nextPedidoId(order))
   const [bagCount] = useState(() => (order.bag_count || 1) - pickedBags(order))
@@ -252,7 +257,10 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
   const submit = () =>
     pick.mutate({ orders: [{ id: order.id, pedidoId, parts: parts.filter((p) => p.bags > 0 || p.grams) }] }, {
       onSuccess: (result) => {
-        const action = { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId, shape }) } }
+        // With the round roll on, print from the order, which asks to change it.
+        const action = printer?.lastRoll === '2x2'
+          ? undefined
+          : { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId, shape }) } }
         if (result?.recovered) toast.warning(t('pick_recovered'), { action })
         else toast.success(t(assigned < bagCount ? 'pick_success_part' : 'pick_success'), { action })
         onSuccess()
