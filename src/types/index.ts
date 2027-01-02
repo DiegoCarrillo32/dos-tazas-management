@@ -98,6 +98,7 @@ export type OrderInsertParams = {
   pos_reference?: string | null
   /** Any line of the order this one joins. */
   delivery_id?: string | null
+  id?: string
 }
 
 export type OrderUpdateParams = Partial<OrderInsertParams>

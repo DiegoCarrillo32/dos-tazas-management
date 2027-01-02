@@ -15,13 +15,13 @@ import { SampleForm } from '@/components/SampleForm'
 import { useRoll } from '@/components/StickerPreview'
 import { QrScanner } from '@/components/QrScanner'
 import { optionLabel, PREPARATION_METHODS } from '@/config/orderOptions'
-import { useOrders, usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter } from '@/hooks/queries'
+import { useCreateOrder, useOrders, usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter } from '@/hooks/queries'
 import { errorText } from '@/i18n/dictionaries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { formatKg, formatWeight } from '@/lib/format'
-import type { CustomerRecord, InventoryRecord, OrderWithCustomer, UserSettingsRecord } from '@/types'
+import type { CustomerRecord, InventoryRecord, OrderInsertParams, OrderWithCustomer, UserSettingsRecord } from '@/types'
 import type { OrderPicking, RoastAppStock } from '@/types/roastApp'
-import { bagsMissing, gramsToFinish, gramsTaken, NO_SHARE, partsByLine, readContainerCode, tidy, type Share, type Take } from '@/utils/boxPacking'
+import { bagsMissing, removeNew, type NewOrder, gramsToFinish, gramsTaken, NO_SHARE, partsByLine, readContainerCode, tidy, type Share, type Take } from '@/utils/boxPacking'
 import { deliveryIdOf } from '@/utils/deliveries'
 import { bagGrams, containerCoffee, nextPedidoId, type PickPart } from '@/utils/picking'
 
@@ -29,16 +29,18 @@ type Stock = Extract<RoastAppStock, { enabled: true }>
 
 interface Draft {
   takes: Take[]
+  /** Orders added here, saved on confirming. */
+  news: NewOrder[]
   /** What was sent and hasn't been answered: only this same thing can be sent again. */
   sent: { id: string; pedidoId: string; parts: PickPart[] }[] | null
 }
 
 const DRAFT_KEY = 'box-packing-takes'
-const EMPTY: Draft = { takes: [], sent: null }
+const EMPTY: Draft = { takes: [], news: [], sent: null }
 
 function readDraft(): Draft {
   try {
-    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '') ?? EMPTY
+    return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '') }
   } catch {
     return EMPTY
   }
@@ -74,14 +76,21 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
   const [creatingFor, setCreatingFor] = useState<Take | null>(null)
   const [sampling, setSampling] = useState(false)
   const { refetch: refetchOrders } = useOrders()
+  const create = useCreateOrder()
   const pack = usePackOrders()
+  const [saving, setSaving] = useState(false)
+  const busy = saving || pack.isPending
   const { confirm, confirmDialog } = useConfirm()
 
   useEffect(() => localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)), [draft])
 
-  const pending = orders.filter((o) => o.fulfillment_status === 'pending')
+  // One that is saved already, because packing failed after that, isn't new.
+  const news = draft.news.filter((n) => !orders.some((o) => o.id === n.line.id))
+  const lines = [...orders, ...news.map((n) => n.line)]
+  const isNew = (id: string) => news.some((n) => n.line.id === id)
+  const pending = lines.filter((o) => o.fulfillment_status === 'pending')
   const takes = draft.sent ? draft.takes : tidy(draft.takes, pending)
-  const setTakes = (next: Take[]) => setDraft({ takes: next, sent: null })
+  const setTakes = (next: Take[]) => setDraft({ takes: next, news, sent: null })
   const coffeeName = (id: string) => inventoryItems.find((i) => i.id === id)?.item_name ?? '—'
 
   const leftIn = (take: Take, lines: OrderWithCustomer[]) =>
@@ -93,31 +102,59 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
     setTakes([open, ...takes.filter((take) => take !== open)])
   }
 
-  const giveToNew = async (take: Take, id?: string) => {
+  const addNew = (take: Take, params: OrderInsertParams, customer: string) => {
     setCreatingFor(null)
-    const { data } = await refetchOrders()
-    const line = data?.find((o) => o.id === id)
-    if (!data || !line || line.inventory_id !== take.coffeeId) return
-    const bags = Math.min(Math.floor(leftIn(take, data) / bagGrams(line)), line.bag_count || 1)
-    if (bags < 1) return
-    setDraft((prev) => ({
+    const line = {
+      ...params,
+      id: crypto.randomUUID(),
+      order_date: new Date().toISOString(),
+      fulfillment_status: 'pending',
+      payment_status: 'pending',
+      picking: null,
+      customers: { full_name: customer, phone: null },
+      inventory: params.inventory_id ? { item_name: coffeeName(params.inventory_id) } : null,
+    } as OrderWithCustomer
+    const bags = line.inventory_id === take.coffeeId
+      ? Math.min(Math.floor(leftIn(take, pending) / bagGrams(line)), line.bag_count || 1)
+      : 0
+    setDraft({
       sent: null,
-      takes: prev.takes.map((t) => (t.id === take.id ? { ...t, to: { ...t.to, [line.id]: { ...NO_SHARE, bags } } } : t)),
-    }))
+      news: [...news, { params, line }],
+      takes: bags < 1 ? takes : takes.map((t) => (t.id === take.id ? { ...t, to: { ...t.to, [line.id]: { ...NO_SHARE, bags } } } : t)),
+    })
   }
 
-  const send = () => {
+  // `tidy` then takes its bags out of the containers.
+  const dropNew = (id: string) => setDraft({ takes, news: removeNew(news, id), sent: null })
+
+  const send = async () => {
     const sent = draft.sent ?? partsByLine(takes, pending).map(({ id, parts }) => ({
       id,
       parts,
       pedidoId: nextPedidoId(pending.find((o) => o.id === id)!),
     }))
-    setDraft({ takes, sent })
+    let unsaved = news
+    if (!draft.sent && news.length > 0) {
+      setSaving(true)
+      try {
+        // In order: one may go together with an earlier one.
+        for (const { params, line } of news) await create.mutateAsync({ ...params, id: line.id })
+      } catch (err) {
+        // Saving them again doesn't repeat them: they keep their id.
+        setSaving(false)
+        toast.error(errorText(t, err as Error, 'of_order_failed'))
+        return
+      }
+      const { data } = await refetchOrders()
+      setSaving(false)
+      unsaved = news.filter((n) => !data?.some((o) => o.id === n.line.id))
+    }
+    setDraft({ takes, news: unsaved, sent })
     pack.mutate({ orders: sent }, {
       onSuccess: (result) => {
         const done = result?.packed ?? []
         setPacked(done.flatMap(({ id, part }) => {
-          const line = orders.find((o) => o.id === id)
+          const line = lines.find((o) => o.id === id)
           return line ? [{ line, part }] : []
         }))
         setDraft(EMPTY)
@@ -131,7 +168,7 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
         const unsure = err instanceof TypeError || err.message === 'pick_no_answer' || err.message === 'pick_not_saved'
         // The screen then says so itself, and offers to send the same again.
         if (unsure) return
-        setDraft({ takes, sent: null })
+        setDraft({ takes, news: unsaved, sent: null })
         toast.error(errorText(t, err, 'pick_failed'))
       },
     })
@@ -170,6 +207,8 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
               onChange={(next) => setTakes(takes.map((other) => (other.id === take.id ? next : other)))}
               onRemove={() => setTakes(takes.filter((other) => other.id !== take.id))}
               onNewOrder={() => setCreatingFor(take)}
+              isNew={isNew}
+              onDropNew={dropNew}
             />
           ))}
         </>
@@ -177,12 +216,12 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
 
       {step === 1 && (
         <>
-          {draft.sent && !pack.isPending && <p className="text-sm font-bold text-coffee-fruit">{t('box_sent_hint')}</p>}
-          {byDelivery(draft.sent ?? partsByLine(takes, pending), ({ id }) => orders.find((o) => o.id === id)).map((group) => (
+          {draft.sent && !busy && <p className="text-sm font-bold text-coffee-fruit">{t('box_sent_hint')}</p>}
+          {byDelivery(draft.sent ?? partsByLine(takes, pending), ({ id }) => lines.find((o) => o.id === id)).map((group) => (
             <section key={group[0].id} className="space-y-3 rounded-2xl border border-warm-roast/10 bg-card p-4 text-sm text-expresso">
-              <h2 className="font-heading text-base">{customerName(orders.find((o) => o.id === group[0].id))}</h2>
+              <h2 className="font-heading text-base">{customerName(lines.find((o) => o.id === group[0].id))}</h2>
               {group.map(({ id, parts }) => {
-                const line = orders.find((o) => o.id === id)
+                const line = lines.find((o) => o.id === id)
                 return (
                   <div key={id}>
                     {line && (
@@ -201,6 +240,16 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
               })}
             </section>
           ))}
+          {!draft.sent && news.filter(({ line }) => !takes.some((take) => take.to[line.id])).map(({ line }) => (
+            <section key={line.id} className="flex items-center justify-between gap-3 rounded-2xl border border-warm-roast/10 bg-card p-4 text-sm text-expresso">
+              <div>
+                <h2 className="font-heading text-base">{customerName(line)}</h2>
+                <p>{line.bag_count || 1} × {formatWeight(bagGrams(line))} · {line.inventory?.item_name ?? '—'}</p>
+                <p className="text-coffee-fruit">{t('box_new_unpacked')}</p>
+              </div>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => dropNew(line.id)} className="max-md:min-h-11">{t('box_remove')}</Button>
+            </section>
+          ))}
           <p className="text-sm text-expresso/70">{t('box_confirm_hint')}</p>
         </>
       )}
@@ -208,14 +257,14 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
       {step === 2 && <PrintPacked packed={packed} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {step < 2 && takes.length > 0 ? (
-          <Button variant="ghost" disabled={pack.isPending} onClick={discard} className="text-red-600 max-md:min-h-11 dark:text-red-400">
+        {step < 2 && takes.length + news.length > 0 ? (
+          <Button variant="ghost" disabled={busy} onClick={discard} className="text-red-600 max-md:min-h-11 dark:text-red-400">
             {t('box_discard')}
           </Button>
         ) : <span />}
         <div className="flex gap-3">
           {step === 1 && !draft.sent && (
-            <Button variant="outline" onClick={() => setStep(0)} className="max-md:min-h-11">{t('box_back')}</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setStep(0)} className="max-md:min-h-11">{t('box_back')}</Button>
           )}
           {step === 0 && takes.length > 0 && (
             <Button
@@ -229,12 +278,12 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
           )}
           {step === 1 && (
             <Button
-              disabled={pack.isPending || (!draft.sent && !allGiven)}
+              disabled={busy || (!draft.sent && !allGiven)}
               onClick={send}
               className="gap-2 bg-coffee-fruit text-white hover:bg-warm-roast max-md:min-h-11"
             >
               <PackageCheck className="h-4 w-4" />
-              {pack.isPending ? t('loading') : t(draft.sent ? 'box_retry' : 'box_confirm')}
+              {busy ? t('loading') : t(draft.sent ? 'box_retry' : 'box_confirm')}
             </Button>
           )}
           {step === 2 && (
@@ -265,7 +314,8 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
               amount_grams: 0,
               total_price: 0,
             }}
-            onSuccess={(id) => giveToNew(creatingFor, id)}
+            drafts={news.map((n) => n.line)}
+            onDraft={(params, customer) => addNew(creatingFor, params, customer)}
             onCancel={() => setCreatingFor(null)}
           />
         )}
@@ -306,10 +356,13 @@ interface TakeCardProps {
   onChange: (take: Take) => void
   onRemove: () => void
   onNewOrder: () => void
+  /** Added here, and not saved yet. */
+  isNew: (id: string) => boolean
+  onDropNew: (id: string) => void
 }
 
 /** A container, and the bags of each order that come out of it. */
-function TakeCard({ take, takes, pending, coffee, left, agtron, onChange, onRemove, onNewOrder }: TakeCardProps) {
+function TakeCard({ take, takes, pending, coffee, left, agtron, onChange, onRemove, onNewOrder, isNew, onDropNew }: TakeCardProps) {
   const { t } = useTranslation()
   const taken = gramsTaken(take, pending)
   const lines = pending.filter((l) =>
@@ -371,6 +424,12 @@ function TakeCard({ take, takes, pending, coffee, left, agtron, onChange, onRemo
                 className="shrink-0 max-md:[&>button]:size-11"
               />
             </div>
+            {isNew(line.id) && (
+              <div className="flex items-center justify-between gap-3 text-xs text-expresso/70">
+                {t('box_new')}
+                <Button variant="outline" size="sm" onClick={() => onDropNew(line.id)} className="max-md:min-h-11">{t('box_remove')}</Button>
+              </div>
+            )}
             {share.bags > 0 && (
               <div className="flex items-center gap-3">
                 <Label htmlFor={`${take.id}-${line.id}`} className="text-xs text-expresso/70">{t('box_weighed')}</Label>

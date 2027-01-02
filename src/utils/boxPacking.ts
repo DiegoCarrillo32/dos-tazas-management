@@ -1,4 +1,4 @@
-import type { OrderWithCustomer } from '@/types'
+import type { OrderInsertParams, OrderWithCustomer } from '@/types'
 import { bagGrams, pickedBags, type PickPart } from '@/utils/picking'
 
 /** What a line gets out of one container. */
@@ -20,6 +20,22 @@ export interface Take {
   coffeeId: string
   /** Order line id → its share. */
   to: Record<string, Share>
+}
+
+/** An order written down while packing. It's only saved on confirming. */
+export interface NewOrder {
+  params: OrderInsertParams
+  line: OrderWithCustomer
+}
+
+/** Take out a new order. Those that were going with it stay together. */
+export function removeNew(news: NewOrder[], id: string): NewOrder[] {
+  const head = news.find((n) => n.line.id !== id && n.line.delivery_id === id)?.line.id ?? null
+  return news.filter((n) => n.line.id !== id).map((n) => {
+    if (n.line.delivery_id !== id) return n
+    const delivery_id = n.line.id === head ? null : head
+    return { params: { ...n.params, delivery_id }, line: { ...n.line, delivery_id } }
+  })
 }
 
 export const NO_SHARE: Share = { bags: 0, grams: null, start: 0, finish: 0 }
