@@ -13,7 +13,7 @@ import { LoadError } from '@/components/LoadError'
 import { usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter, useUndoPick } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { errorText } from '@/i18n/dictionaries'
-import { formatKg, formatRoastDates } from '@/lib/format'
+import { formatKg, formatRoastDates, formatWeight } from '@/lib/format'
 import { bagGrams, containersFor, nextPedidoId, partBags, pickedBags, pickedParts, suggestBags } from '@/utils/picking'
 import type { OrderWithCustomer } from '@/types'
 import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
@@ -48,7 +48,8 @@ export function OrderPickingSection({ order, onPick }: {
 function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPicking }) {
   const { t } = useTranslation()
   const undo = useUndoPick()
-  const [shape, setShape] = useStickerShape()
+  const { shapeFor, setShape } = useStickerShapes()
+  const grams = bagGrams(order)
   const [confirming, setConfirming] = useState(false)
 
   return (
@@ -72,8 +73,8 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
           </div>
         </div>
       ))}
-      {partBags(part) > 0 && <StickerShape value={shape} onChange={setShape} />}
-      <StickerPrinting order={order} picking={part} shape={shape} />
+      {partBags(part) > 0 && <StickerShape grams={grams} value={shapeFor(grams)} onChange={(shape) => setShape(grams, shape)} />}
+      <StickerPrinting order={order} picking={part} shape={shapeFor(grams)} />
       <Button
         variant="outline"
         size="sm"
@@ -104,21 +105,31 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
 
 type Shape = 'vertical' | 'horizontal'
 
-/** How the 4x3 sticker goes on the bag. This device remembers the last one. */
-export function useStickerShape() {
-  const [shape, setShape] = useState<Shape>(() =>
-    typeof window !== 'undefined' && localStorage.getItem('sticker-shape') === 'horizontal' ? 'horizontal' : 'vertical')
-  return [shape, (next: Shape) => {
-    localStorage.setItem('sticker-shape', next)
-    setShape(next)
-  }] as const
+/** How the 4x3 sticker goes on each bag size. This device remembers the last one chosen for it. */
+export function useStickerShapes() {
+  const [saved, setSaved] = useState<Record<string, Shape>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sticker-shapes') ?? '{}')
+    } catch {
+      return {}
+    }
+  })
+  return {
+    shapeFor: (grams: number): Shape => (saved[grams] === 'horizontal' ? 'horizontal' : 'vertical'),
+    setShape: (grams: number, shape: Shape) => {
+      const next = { ...saved, [grams]: shape }
+      localStorage.setItem('sticker-shapes', JSON.stringify(next))
+      setSaved(next)
+    },
+  }
 }
 
-export function StickerShape({ value, onChange }: { value: Shape; onChange: (shape: Shape) => void }) {
+export function StickerShape({ grams, value, onChange }: { grams: number; value: Shape; onChange: (shape: Shape) => void }) {
   const { t } = useTranslation()
+  const label = t('print_shape').replace('{size}', formatWeight(grams))
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-expresso">{t('print_shape')}</span>
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+      <span className="min-w-28 text-sm text-expresso">{label}</span>
       {(['vertical', 'horizontal'] as const).map((shape) => (
         <Button
           key={shape}
@@ -234,7 +245,7 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
   const { t } = useTranslation()
   const pick = usePackOrders()
   const { print } = useStickerPrint()
-  const [shape] = useStickerShape()
+  const { shapeFor } = useStickerShapes()
   const { data: printer } = useStickerPrinter()
   // Fixed on opening, so that trying again never packs a second time.
   const [pedidoId] = useState(() => nextPedidoId(order))
@@ -260,7 +271,7 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
         // With the round roll on, print from the order, which asks to change it.
         const action = printer?.lastRoll === '2x2'
           ? undefined
-          : { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId, shape }) } }
+          : { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId, shape: shapeFor(bagGrams(order)) }) } }
         if (result?.recovered) toast.warning(t('pick_recovered'), { action })
         else toast.success(t(assigned < bagCount ? 'pick_success_part' : 'pick_success'), { action })
         onSuccess()
