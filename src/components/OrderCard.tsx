@@ -14,32 +14,37 @@ import { useTranslation } from '@/i18n/LanguageProvider'
 import { optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from '@/config/orderOptions'
 import { formatBags, formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { OrderWithCustomer, CustomerRecord, InventoryRecord, UserSettingsRecord } from '@/types'
+import { bagProgress, type Delivery } from '@/utils/deliveries'
+import type { CustomerRecord, InventoryRecord, UserSettingsRecord } from '@/types'
 
 interface OrderCardProps {
-  order: OrderWithCustomer
+  delivery: Delivery
   customers: CustomerRecord[]
   inventoryItems: InventoryRecord[]
   settings?: UserSettingsRecord
   /** Opens the picking form for this order. */
-  onPick?: (order: OrderWithCustomer) => void
+  onPick?: (delivery: Delivery) => void
 }
 
-export function OrderCard({ order, customers, inventoryItems, settings, onPick }: OrderCardProps) {
+export function OrderCard({ delivery, customers, inventoryItems, settings, onPick }: OrderCardProps) {
   const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
-  const { moveTo, togglePaid, isPending } = useOrderActions(order)
+  const { moveTo, togglePaid, isPending } = useOrderActions(delivery)
   const pickingRequired = usePickingRequired()
 
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: order.id })
+  const { lines } = delivery
+  const order = lines[0]
+  const progress = bagProgress(lines)
+  const notes = lines.map((l) => l.origin_notes).filter(Boolean).join(' · ')
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: delivery.id })
 
-  const isPaid = order.payment_status === 'paid'
+  const isPaid = delivery.payment === 'paid'
   const nextStep =
-    order.fulfillment_status === 'pending'
+    delivery.status === 'pending'
       ? pickingRequired
-        ? { label: t('order_next_pick'), icon: PackageCheck, run: () => onPick?.(order) }
+        ? { label: t('order_next_pick'), icon: PackageCheck, run: () => onPick?.(delivery) }
         : { label: t('order_next_pack'), icon: PackageCheck, run: () => moveTo('roasted') }
-      : order.fulfillment_status === 'roasted'
+      : delivery.status === 'roasted'
         ? { label: t('order_next_deliver'), icon: CheckCircle, run: () => moveTo('delivered') }
         : null
 
@@ -61,35 +66,44 @@ export function OrderCard({ order, customers, inventoryItems, settings, onPick }
             {order.customers?.full_name || t('order_unknown_customer')}
           </span>
           <span className="shrink-0 text-lg font-bold leading-6 text-expresso">
-            {formatCurrency(order.total_price, settings)}
+            {formatCurrency(delivery.total, settings)}
           </span>
         </div>
 
-        <div className="flex items-start gap-2 text-sm text-expresso">
-          <Coffee className="mt-0.5 h-4 w-4 shrink-0 text-coffee-fruit" />
-          <div>
-            <div className="font-bold">
-              {formatBags(order)} · {order.inventory?.item_name ?? t('order_no_coffee')}
-            </div>
-            <div className="text-expresso/70">
-              {optionLabel(PREPARATION_METHODS, order.preparation_method, t)}
-              {/* Nearly every order is medium, so only the exceptions say it. */}
-              {order.roast_level !== 'Medium' &&
-                ` · ${t('order_form_roast_level')}: ${optionLabel(ROAST_LEVELS, order.roast_level, t)}`}
+        {lines.map((line) => (
+          <div key={line.id} className="flex items-start gap-2 text-sm text-expresso">
+            <Coffee className="mt-0.5 h-4 w-4 shrink-0 text-coffee-fruit" />
+            <div>
+              <div className="font-bold">
+                {formatBags(line)} · {line.inventory?.item_name ?? t('order_no_coffee')}
+              </div>
+              <div className="text-expresso/70">
+                {optionLabel(PREPARATION_METHODS, line.preparation_method, t)}
+                {/* Nearly every order is medium, so only the exceptions say it. */}
+                {line.roast_level !== 'Medium' &&
+                  ` · ${t('order_form_roast_level')}: ${optionLabel(ROAST_LEVELS, line.roast_level, t)}`}
+              </div>
             </div>
           </div>
-        </div>
+        ))}
 
-        {order.origin_notes && (
+        {notes && (
           <p className="line-clamp-2 rounded-lg bg-warm-roast/5 px-2.5 py-1.5 text-sm text-expresso/80">
-            {order.origin_notes}
+            {notes}
           </p>
         )}
 
         <div className="flex items-center gap-2 text-xs text-expresso/70">
           <Calendar className="h-3.5 w-3.5" />
           {new Date(order.order_date).toLocaleDateString()}
-          {order.picking && <StatusBadge tone="success">{t('pick_done')}</StatusBadge>}
+          {lines.every((l) => l.picking) && delivery.status !== 'pending' && (
+            <StatusBadge tone="success">{t('pick_done')}</StatusBadge>
+          )}
+          {delivery.status === 'pending' && progress.ready > 0 && (
+            <StatusBadge tone="warning" className="normal-case">
+              {t('pick_progress').replace('{done}', String(progress.ready)).replace('{total}', String(progress.total))}
+            </StatusBadge>
+          )}
         </div>
       </button>
 
@@ -127,7 +141,7 @@ export function OrderCard({ order, customers, inventoryItems, settings, onPick }
         title={t('b2b_order_details')}
         contentClassName="sm:max-w-[480px]"
       >
-        <OrderDetailsModal order={order} customers={customers} inventoryItems={inventoryItems} settings={settings} onClose={() => setIsOpen(false)} />
+        <OrderDetailsModal delivery={delivery} customers={customers} inventoryItems={inventoryItems} settings={settings} onClose={() => setIsOpen(false)} />
       </GenericModal>
     </Card>
   )

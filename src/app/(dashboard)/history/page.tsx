@@ -9,6 +9,7 @@ import { useTranslation } from '@/i18n/LanguageProvider'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/PageHeader'
 import { Pagination } from '@/components/ui/pagination'
+import { groupDeliveries } from '@/utils/deliveries'
 import { LoadError } from '@/components/LoadError'
 
 export default function HistoryPage() {
@@ -95,7 +96,7 @@ export default function HistoryPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {orders.map(order => (
-            <OrderCard key={order.id} order={order} customers={customers || []} inventoryItems={coffeeInventory} settings={settings} />
+            <OrderCard key={order.id} delivery={groupDeliveries([order])[0]} customers={customers || []} inventoryItems={coffeeInventory} settings={settings} />
           ))}
         </div>
       )}

@@ -77,7 +77,7 @@ import {
   type RoastingOrderInput,
 } from '@/actions/roastingOrders'
 import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from '@/types'
-import { pickOrder, printStickers, setLotCoffee, undoPick } from '@/actions/picking'
+import { packOrders, printStickers, setLotCoffee, undoPick } from '@/actions/picking'
 import type { RoastAppStock } from '@/types/roastApp'
 import type { PickPart } from '@/utils/picking'
 import type { RepeatableOrder } from '@/utils/repeatOrders'
@@ -361,13 +361,14 @@ function usePickingMutation<T, R>(run: (input: T) => Promise<{ data?: R; serverE
   })
 }
 
-export const usePickOrder = () => usePickingMutation((input: { id: string; parts: PickPart[] }) => pickOrder(input))
+export const usePackOrders = () =>
+  usePickingMutation((input: { orders: { id: string; pedidoId: string; parts: PickPart[] }[] }) => packOrders(input))
 
-export const useUndoPick = () => usePickingMutation((id: string) => undoPick({ id }))
+export const useUndoPick = () => usePickingMutation((input: { id: string; pedidoId: string }) => undoPick(input))
 
 export function usePrintStickers() {
   return useMutation({
-    mutationFn: async (input: { id: string; partId?: number }) => {
+    mutationFn: async (input: { id: string; pedidoId: string; partId?: number }) => {
       const res = await printStickers(input)
       if (res?.serverError) throw new Error(res.serverError)
       if (res?.validationErrors) throw new Error("Validation Error")

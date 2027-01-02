@@ -19,6 +19,7 @@ import { formatCurrency, formatCRC, formatKg } from '@/lib/format'
 import { aggregatePendingB2BOrders, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import type { DictionaryKey } from '@/i18n/dictionaries'
+import { deliveryIdOf, groupDeliveries } from '@/utils/deliveries'
 import type { OrderWithCustomer, RoastingOrderWithPartner } from '@/types'
 
 export default function B2BPage() {
@@ -69,7 +70,7 @@ export default function B2BPage() {
       }
     >
       <OrderDetailsModal
-        order={order}
+        delivery={groupDeliveries((orders || []).filter((o) => deliveryIdOf(o) === deliveryIdOf(order)))[0]}
         customers={customers || []}
         inventoryItems={coffeeInventory}
         settings={settings}

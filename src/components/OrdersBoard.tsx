@@ -7,30 +7,32 @@ import { DndContext, useSensor, useSensors, PointerSensor, DragEndEvent, useDrop
 import { restrictToWindowEdges } from '@dnd-kit/modifiers'
 import { useUpdateFulfillment } from '@/hooks/queries'
 import { errorText } from '@/i18n/dictionaries'
-import { PickOrderForm } from '@/components/OrderPickingSection'
+import { PickDeliveryForm } from '@/components/OrderPickingSection'
 import { GenericModal } from '@/components/ui/GenericModal'
 import { usePickingRequired } from '@/hooks/use-order-actions'
 import { formatCurrency } from '@/lib/format'
+import { groupDeliveries, type Delivery } from '@/utils/deliveries'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
 interface ColumnBodyProps {
   title: string
-  items: OrderWithCustomer[]
+  items: Delivery[]
   customers: CustomerRecord[]
   inventoryItems: InventoryRecord[]
   settings?: UserSettingsRecord
   color: string
   emptyText: string
-  onPick: (order: OrderWithCustomer) => void
+  onPick: (delivery: Delivery) => void
 }
 
 /** The column's contents. Knows nothing about dropping — see DroppableColumn. */
 const ColumnBody = ({ title, items, customers, inventoryItems, settings, color, emptyText, onPick, isOver = false }: ColumnBodyProps & { isOver?: boolean }) => {
   const { t } = useTranslation()
   const owed = items
-    .filter((o) => o.payment_status === 'pending')
-    .reduce((sum, o) => sum + Number(o.total_price), 0)
+    .flatMap((d) => d.lines)
+    .filter((l) => l.payment_status === 'pending')
+    .reduce((sum, l) => sum + Number(l.total_price), 0)
 
   return (
     <div
@@ -55,7 +57,7 @@ const ColumnBody = ({ title, items, customers, inventoryItems, settings, color, 
           </p>
         )}
       </div>
-      {items.map(order => <OrderCard key={order.id} order={order} customers={customers} inventoryItems={inventoryItems} settings={settings} onPick={onPick} />)}
+      {items.map(delivery => <OrderCard key={delivery.id} delivery={delivery} customers={customers} inventoryItems={inventoryItems} settings={settings} onPick={onPick} />)}
       {items.length === 0 && (
         <div className="text-sm text-expresso/60 text-center py-12 border-2 border-dashed border-warm-roast/20 rounded-lg bg-card/50">
           {emptyText}
@@ -83,10 +85,11 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
   const { t } = useTranslation()
   const [activeStatus, setActiveStatus] = useState<FulfillmentStatus>('pending')
 
-  const byStatus: Record<FulfillmentStatus, OrderWithCustomer[]> = {
-    pending: orders.filter(o => o.fulfillment_status === 'pending'),
-    roasted: orders.filter(o => o.fulfillment_status === 'roasted'),
-    delivered: orders.filter(o => o.fulfillment_status === 'delivered'),
+  const deliveries = groupDeliveries(orders)
+  const byStatus: Record<FulfillmentStatus, Delivery[]> = {
+    pending: deliveries.filter(d => d.status === 'pending'),
+    roasted: deliveries.filter(d => d.status === 'roasted'),
+    delivered: deliveries.filter(d => d.status === 'delivered'),
   }
 
   const columns: { status: FulfillmentStatus; title: string; color: string }[] = [
@@ -97,7 +100,7 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
 
   const fulfillmentMutation = useUpdateFulfillment()
   const pickingRequired = usePickingRequired()
-  const [picking, setPicking] = useState<OrderWithCustomer | null>(null)
+  const [picking, setPicking] = useState<Delivery | null>(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -108,14 +111,13 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event
     if (over && active.id) {
-      const orderId = active.id as string
       const newStatus = over.id as FulfillmentStatus
 
-      const order = orders.find(o => o.id === orderId)
-      if (order?.fulfillment_status === 'pending' && newStatus !== 'pending' && pickingRequired) {
-        setPicking(order)
-      } else if (order && order.fulfillment_status !== newStatus) {
-        fulfillmentMutation.mutate({ id: orderId, status: newStatus }, {
+      const delivery = deliveries.find(d => d.id === active.id)
+      if (delivery?.status === 'pending' && newStatus !== 'pending' && pickingRequired) {
+        setPicking(delivery)
+      } else if (delivery && delivery.status !== newStatus) {
+        fulfillmentMutation.mutate({ id: delivery.lines[0].id, status: newStatus }, {
           onError: (err) => toast.error(errorText(t, err, 'order_update_failed')),
         })
       }
@@ -205,7 +207,7 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
         title={t('pick_title')}
         contentClassName="sm:max-w-[480px]"
       >
-        {picking && <PickOrderForm order={picking} onCancel={() => setPicking(null)} onSuccess={() => setPicking(null)} />}
+        {picking && <PickDeliveryForm lines={picking.lines} onClose={() => setPicking(null)} />}
       </GenericModal>
     </>
   )
