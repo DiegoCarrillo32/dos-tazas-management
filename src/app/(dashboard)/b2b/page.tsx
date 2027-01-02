@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useOrders, useCustomers, useInventory, useSettings, useRoastingOrders } from '@/hooks/queries'
+import { useOrders, useCustomers, useInventory, useSettings, useRoastAppStock, useRoastingOrders } from '@/hooks/queries'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Plus, Briefcase, Users, ShoppingCart, Calculator, Flame } from 'lucide-react'
@@ -19,6 +19,7 @@ import { formatCurrency, formatCRC, formatKg } from '@/lib/format'
 import { aggregatePendingB2BOrders, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import type { DictionaryKey } from '@/i18n/dictionaries'
+import { greenStock } from '@/utils/greenStock'
 import { deliveryIdOf, groupDeliveries } from '@/utils/deliveries'
 import type { OrderWithCustomer, RoastingOrderWithPartner } from '@/types'
 
@@ -33,6 +34,7 @@ export default function B2BPage() {
   const { data: customers, isLoading: loadingCustomers } = useCustomers()
   const { data: inventoryItems, isLoading: loadingInventory } = useInventory()
   const { data: settings } = useSettings()
+  const { data: roastApp } = useRoastAppStock()
   const { data: roastingOrders, isLoading: loadingRoasting, isError: roastingError, refetch: refetchRoasting } = useRoastingOrders()
 
   const isLoading = loadingOrders || loadingCustomers || loadingInventory
@@ -349,8 +351,8 @@ export default function B2BPage() {
                 {Object.entries(scheduleData).map(([invId, amountNeeded]) => {
                   const inv = coffeeInventory.find(i => i.id === invId)
                   const greenCoffeeNeeded = calculateRawGrams(amountNeeded, roastLoss)
-                  const stockGrams = inv?.stock_grams ?? 0
-                  const shortfall = greenCoffeeNeeded - stockGrams
+                  const stockGrams = inv ? greenStock(inv, roastApp).grams : 0
+                  const shortfall = stockGrams === null ? 0 : greenCoffeeNeeded - stockGrams
                   return (
                     <div key={invId} className="flex flex-col bg-white-pergamino/30 p-4 rounded-xl border border-warm-roast/10">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -373,7 +375,7 @@ export default function B2BPage() {
                         <div className="bg-card p-3 rounded-lg border border-warm-roast/5 shadow-sm">
                           <span className="block text-xs font-bold text-expresso/50 uppercase tracking-wider mb-1">{t('b2b_schedule_stock')}</span>
                           <span className={`text-xl font-medium ${shortfall > 0 ? 'text-red-600 dark:text-red-400' : 'text-expresso'}`}>
-                            {(stockGrams / 1000).toFixed(2)} <span className="text-sm">kg</span>
+                            {stockGrams === null ? '—' : <>{(stockGrams / 1000).toFixed(2)} <span className="text-sm">kg</span></>}
                           </span>
                         </div>
                       </div>

@@ -130,6 +130,7 @@ export function StickerShape({ value, onChange }: { value: Shape; onChange: (sha
           {t(shape === 'vertical' ? 'print_vertical' : 'print_horizontal')}
         </Button>
       ))}
+      <span className="text-xs text-expresso/60">{t('print_roll')}</span>
     </div>
   )
 }

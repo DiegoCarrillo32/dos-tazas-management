@@ -103,7 +103,6 @@ export function SampleForm({ containers, initialContainer, onClose }: SampleForm
       {samples && samples.length > 0 && (
         <div className="space-y-3 border-t border-warm-roast/10 pt-4">
           <h3 className="font-heading text-base text-expresso">{t('sample_recent')}</h3>
-          <p className="text-xs text-expresso/70">{t('sample_roll')}</p>
           {samples.map((sample) => <TakenSample key={sample.partId} sample={sample} />)}
         </div>
       )}
@@ -130,9 +129,16 @@ function TakenSample({ sample }: { sample: RoastAppSample }) {
         <Button
           size="sm"
           disabled={print.isPending || printer?.ready === false}
-          onClick={() => print.mutate({ id: sample.id, partId: sample.partId, copies: sample.bags }, {
-            onSuccess: () => toast.success(t('print_sent')),
-            onError: (err) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed')),
+          // The printer can't tell which roll it has.
+          onClick={() => confirm({
+            title: t('sample_print').replace('{count}', String(sample.bags)),
+            message: t('sample_roll'),
+            confirmText: t('sample_roll_ready'),
+            cancelText: t('cancel'),
+            onConfirm: () => print.mutate({ id: sample.id, partId: sample.partId, copies: sample.bags }, {
+              onSuccess: () => toast.success(t('print_sent')),
+              onError: (err) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed')),
+            }),
           })}
           className="gap-2 bg-warm-roast text-white hover:bg-coffee-fruit max-md:min-h-11"
         >

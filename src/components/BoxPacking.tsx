@@ -165,6 +165,7 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
               pending={pending}
               coffee={coffeeName(take.coffeeId)}
               left={leftIn(take, pending)}
+              agtron={stock.containers.find((c) => c.codigo === take.container)?.agtron ?? null}
               onChange={(next) => setTakes(takes.map((other) => (other.id === take.id ? next : other)))}
               onRemove={() => setTakes(takes.filter((other) => other.id !== take.id))}
               onNewOrder={() => setCreatingFor(take)}
@@ -299,13 +300,15 @@ interface TakeCardProps {
   coffee: string
   /** Grams that stay in the container. */
   left: number
+  /** How dark the roast is, when it was measured. */
+  agtron: number | null
   onChange: (take: Take) => void
   onRemove: () => void
   onNewOrder: () => void
 }
 
 /** A container, and the bags of each order that come out of it. */
-function TakeCard({ take, takes, pending, coffee, left, onChange, onRemove, onNewOrder }: TakeCardProps) {
+function TakeCard({ take, takes, pending, coffee, left, agtron, onChange, onRemove, onNewOrder }: TakeCardProps) {
   const { t } = useTranslation()
   const taken = gramsTaken(take, pending)
   const lines = pending.filter((l) =>
@@ -327,6 +330,7 @@ function TakeCard({ take, takes, pending, coffee, left, onChange, onRemove, onNe
           <p className={left < 0 ? 'font-bold text-coffee-fruit' : undefined}>
             {t('box_taken').replace('{grams}', formatWeight(taken))} · {t('pick_left').replace('{kg}', formatKg(left))}
           </p>
+          {agtron !== null && <p className="text-xs text-expresso/70">Agtron {agtron}</p>}
         </div>
         <div className="shrink-0">
           <Button
@@ -467,6 +471,7 @@ function ChooseContainer({ stock, coffeeName, onChoose, onSample }: ChooseContai
             {usable.map((c) => (
               <SelectItem key={c.codigo} value={c.codigo}>
                 {c.codigo} · {coffeeName(containerCoffee(c, stock.lotCoffees)!)} · {t('pick_left').replace('{kg}', formatKg(c.gramos))}
+                {c.agtron !== null && ` · Agtron ${c.agtron}`}
                 {c.primero && ` · ${t('roast_app_use_first')}`}
               </SelectItem>
             ))}

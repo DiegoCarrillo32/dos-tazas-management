@@ -25,6 +25,8 @@ export interface RoastAppContainer {
 
 export interface RoastAppGreenLot extends RoastAppLotRef {
   gramos: number
+  /** 'ok', or that it's running out. */
+  nivel: string
   de_cliente: boolean
 }
 

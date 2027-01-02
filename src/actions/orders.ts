@@ -6,7 +6,7 @@ import { authActionClient } from '@/lib/safe-action'
 import { orderSchema } from '@/lib/schemas'
 import { B2B_AUTO_CUSTOMER_ID, findOrCreateB2BCustomer } from '@/utils/b2bCustomer'
 import { calculateOrderCosts, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
-import { isPickingEnabled } from '@/lib/roastApp'
+import { isPickingEnabled, roastAppKey } from '@/lib/roastApp'
 import { deliveryIdOf } from '@/utils/deliveries'
 import { fetchSettings } from './settings'
 import * as z from 'zod'
@@ -14,6 +14,9 @@ import * as z from 'zod'
 /**
  * Atomically add `delta` grams to an inventory item (negative to deduct).
  * Returns the new stock level; throws if the update fails.
+ *
+ * Not for accounts connected to the roasting app: green coffee is counted there,
+ * when it's roasted.
  */
 async function adjustStock(supabase: SupabaseClient, inventoryId: string, delta: number): Promise<number> {
   const { data, error } = await supabase.rpc('adjust_stock', {
@@ -165,7 +168,7 @@ export const createOrder = authActionClient
 
   // Deduct stock only once the order exists; undo the order if that fails.
   let stockAfter: number | null = null
-  if (params.inventory_id && rawGramsUsed) {
+  if (params.inventory_id && rawGramsUsed && !roastAppKey(user.id)) {
     try {
       stockAfter = await adjustStock(supabase, params.inventory_id, -rawGramsUsed)
     } catch (err) {
@@ -344,7 +347,7 @@ export const updateOrder = authActionClient
   }
 
   try {
-    if (inventoryChanged) {
+    if (inventoryChanged && !roastAppKey(user.id)) {
       if (finalInventoryId === oldOrder.inventory_id) {
         const diff = (newRawGrams ?? 0) - oldRawGrams
         if (finalInventoryId && diff !== 0) await apply(finalInventoryId, -diff)
@@ -380,7 +383,7 @@ export const updateOrder = authActionClient
 // database keeps its full history in order_events.
 export const deleteOrder = authActionClient
   .schema(z.object({ id: orderId, reason: z.string().trim().max(500).optional().nullable() }))
-  .action(async ({ parsedInput: { id: orderId, reason }, ctx: { supabase } }) => {
+  .action(async ({ parsedInput: { id: orderId, reason }, ctx: { user, supabase } }) => {
 
   const { data: oldOrder, error: fetchError } = await supabase
     .from('orders')
@@ -400,7 +403,7 @@ export const deleteOrder = authActionClient
   // Give back the coffee this order consumed, and take it again if the
   // delete fails.
   let restored = 0
-  if (oldOrder.inventory_id && oldOrder.amount_grams) {
+  if (oldOrder.inventory_id && oldOrder.amount_grams && !roastAppKey(user.id)) {
     restored = oldOrder.raw_grams_used ??
       Math.round(calculateRawGrams(oldOrder.amount_grams, roastLossPercentage(await fetchSettings())))
     await adjustStock(supabase, oldOrder.inventory_id, restored)
