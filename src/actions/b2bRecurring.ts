@@ -7,6 +7,7 @@ import { authActionClient } from '@/lib/safe-action'
 import { findOrCreateB2BCustomer } from '@/utils/b2bCustomer'
 import { calculateOrderCosts, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
 import { fetchSettings } from '@/actions/settings'
+import { withMeasuredLoss } from '@/lib/measuredLoss'
 import { z } from 'zod'
 
 const recurringFields = z.object({
@@ -179,7 +180,7 @@ export const confirmOrderFromTemplate = authActionClient
 
   // 4. Mirror createOrder: deduct green coffee and persist the cost breakdown,
   // otherwise generated orders show no cost and inventory silently drifts.
-  const settings = await fetchSettings()
+  const settings = await withMeasuredLoss(supabase, roasterId, await fetchSettings(), recurringOrder.inventory_id)
   const bagCount = recurringOrder.bag_count ?? 1
 
   const { data: invItem } = await supabase
