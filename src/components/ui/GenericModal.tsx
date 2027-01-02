@@ -9,6 +9,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { useTranslation } from "@/i18n/LanguageProvider"
 import { cn } from "@/lib/utils"
 
 /**
@@ -52,7 +53,7 @@ export function GenericModal({
   children,
   onConfirm,
   confirmText,
-  cancelText = "Cancel",
+  cancelText,
   confirmVariant = "default",
   hideFooter = false,
   hideTitle = false,
@@ -60,6 +61,7 @@ export function GenericModal({
   showCloseButton = false,
   variant = "dialog",
 }: GenericModalProps) {
+  const { t } = useTranslation()
   const isAlert = !onConfirm
   const isBare = variant === "bare"
   const noTitle = hideTitle || isBare
@@ -92,13 +94,13 @@ export function GenericModal({
             ) : (
               <>
                 <Button variant="outline" onClick={() => handleOpenChange(false)}>
-                  {cancelText}
+                  {cancelText || t("cancel")}
                 </Button>
                 <Button variant={confirmVariant} onClick={() => {
                   if (onConfirm) onConfirm()
                   handleOpenChange(false)
                 }}>
-                  {confirmText || "Confirm"}
+                  {confirmText || t("confirm")}
                 </Button>
               </>
             )}

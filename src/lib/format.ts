@@ -17,7 +17,7 @@ export function formatCurrency(
   const value = Number(amount ?? 0)
   const safe = Number.isFinite(value) ? value : 0
   return `${symbol}${safe.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
+    minimumFractionDigits: Number.isInteger(safe) ? 0 : 2,
     maximumFractionDigits: 2,
   })}`
 }
@@ -44,6 +44,18 @@ export function formatKg(grams: number | null | undefined): string {
   const value = Number(grams ?? 0)
   const safe = Number.isFinite(value) ? value : 0
   return `${(safe / 1000).toFixed(2)} kg`
+}
+
+/** An order's bags, e.g. "3 × 1 kg" or "1 × 250 g". */
+export function formatBags(order: { amount_grams: number; bag_count?: number | null }): string {
+  const bags = order.bag_count || 1
+  const grams = Math.round(order.amount_grams / bags)
+  return `${bags} × ${formatWeight(grams)}`
+}
+
+/** Grams as people say them: 250 -> "250 g", 1500 -> "1.5 kg". */
+export function formatWeight(grams: number): string {
+  return grams >= 1000 ? `${grams / 1000} kg` : `${grams} g`
 }
 
 type Translate = (key: DictionaryKey) => string
@@ -86,4 +98,9 @@ export function formatRoastDates(roasted: { desde: string; hasta: string } | nul
   return roasted.desde === roasted.hasta
     ? formatDay(roasted.hasta)
     : `${formatDay(roasted.desde)} – ${formatDay(roasted.hasta)}`
+}
+
+/** Lower case without accents, so searching "avita" finds "Ávita". */
+export function normalizeText(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }

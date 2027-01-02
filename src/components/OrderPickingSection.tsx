@@ -104,8 +104,15 @@ interface PickOrderFormProps {
 }
 
 export function PickOrderForm(props: PickOrderFormProps) {
-  const { data } = useRoastAppStock()
-  if (!data?.enabled) return null
+  const { t } = useTranslation()
+  const { data, isError, refetch } = useRoastAppStock()
+  if (!data?.enabled) {
+    return (
+      <FormCard title={t('pick_title')} footer={<Button variant="outline" onClick={props.onCancel}>{t('cancel')}</Button>}>
+        {isError ? <LoadError onRetry={() => refetch()} /> : <p className="text-sm text-expresso/70">{t('pick_loading')}</p>}
+      </FormCard>
+    )
+  }
   return <PickForm {...props} containers={containersFor(props.order.inventory_id, data.containers, data.lotCoffees)} />
 }
 

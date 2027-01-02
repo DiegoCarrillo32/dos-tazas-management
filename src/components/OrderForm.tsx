@@ -24,12 +24,13 @@ import { FormCard } from "@/components/ui/form-card";
 import { GenericModal } from "@/components/ui/GenericModal";
 import type { CustomerRecord, OrderInsertParams, InventoryRecord, UserSettingsRecord } from "@/types";
 import { useTranslation } from "@/i18n/LanguageProvider";
-import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes } from '@/hooks/queries';
-import { errorText } from "@/i18n/dictionaries";
+import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders } from '@/hooks/queries';
+import { errorText, type DictionaryKey } from "@/i18n/dictionaries";
 import { toast } from "sonner";
-import { formatCurrency } from "@/lib/format";
-import { PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
+import { formatBags, formatCurrency, formatWeight, normalizeText } from "@/lib/format";
+import { BAG_SIZES, optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
 import { roastLossPercentage as calculateRoastLossPercentage } from "@/utils/calculations";
+import { distinctOrders, type RepeatableOrder } from "@/utils/repeatOrders";
 
 
 
@@ -67,10 +68,12 @@ export function OrderForm({
     register,
     reset,
     watch,
-    formState: { errors, touchedFields },
+    formState: { errors, touchedFields, isSubmitted },
   } = useForm<OrderFormValues>({
     // The B2B form has no customer picker, so it needs the extra rule that a
     // partner or a company name must identify the buyer.
+    // `focusFirstError` does it: the bag fields aren't registered ones.
+    shouldFocusError: false,
     resolver: zodResolver(isB2B ? b2bOrderSchema : orderSchema),
     defaultValues: initialData
       ? {
@@ -92,10 +95,10 @@ export function OrderForm({
           inventory_id: undefined,
           preparation_method: "Whole Bean",
           roast_level: "Medium",
-          amount_grams: 250,
+          amount_grams: undefined,
           bag_count: 1,
           bag_type_id: undefined,
-          total_price: 0,
+          total_price: undefined,
           origin_notes: "",
           pos_reference: "",
           company_name: "",
@@ -128,6 +131,40 @@ export function OrderForm({
   const autoTotalPrice = customPricePerKg != null && Number(watchedAmountGrams) > 0
     ? Math.round((Number(watchedAmountGrams) / 1000) * Number(customPricePerKg) * 100) / 100
     : null;
+
+  // --- Bags ----------------------------------------------------------------
+  // The order stores the total grams; the form asks for one bag's.
+  const [bagCount, setBagCount] = useState(String(initialData?.bag_count || 1));
+  const [bagSize, setBagSize] = useState(
+    initialData ? String(Math.round(initialData.amount_grams / (initialData.bag_count || 1))) : ""
+  );
+  const setBags = (size: string, count: string) => {
+    setBagSize(size);
+    setBagCount(count);
+    setValue('bag_count', Number(count), { shouldValidate: isSubmitted });
+    setValue('amount_grams', Number(size) * (Number(count) || 1), { shouldValidate: isSubmitted });
+  };
+
+  // --- Repeat an earlier order ----------------------------------------------
+  const { data: customerOrders } = useCustomerOrders(isB2B || initialData?.id ? '' : watch('customer_id'));
+  const repeatable = distinctOrders(customerOrders ?? []);
+  const [repeatedId, setRepeatedId] = useState<string | null>(null);
+  const repeat = (order: RepeatableOrder) => {
+    setRepeatedId(order.id);
+    const coffee = inventoryItems.find((i) => i.id === order.inventory_id);
+    setValue('inventory_id', coffee?.id ?? '');
+    setValue('preparation_method', order.preparation_method);
+    setValue('roast_level', order.roast_level);
+    setValue('bag_type_id', order.bag_type_id ?? '');
+    setValue('total_price', Number(order.total_price), { shouldValidate: isSubmitted });
+    setBags(String(Math.round(order.amount_grams / (order.bag_count || 1))), String(order.bag_count || 1));
+  };
+
+  // Changing the coffee moves stock between items, so it stays fixed once set.
+  // An order saved without one can still get it: without coffee it can't be picked.
+  const coffeeIsFixed = !!initialData?.id && !!initialData.inventory_id;
+
+  const errorMessage = (error?: { message?: string }) => t((error?.message ?? '') as DictionaryKey);
 
   const priceIsUserEdited = !!touchedFields.total_price;
 
@@ -188,6 +225,14 @@ export function OrderForm({
     }
   };
 
+  const focusFirstError = (invalid: typeof errors) => {
+    const id = invalid.customer_id ? 'customer_id'
+      : invalid.amount_grams || invalid.bag_count ? 'bag_size'
+        : invalid.total_price ? 'total_price'
+          : 'company_name';
+    document.getElementById(id)?.focus();
+  };
+
   const title = initialData?.id ? t('order_form_edit') : t('order_form_new');
 
   const footer = (
@@ -219,7 +264,7 @@ export function OrderForm({
 
   return (
     <>
-    <form onSubmit={handleSubmit(onSubmit)} className="w-full">
+    <form onSubmit={handleSubmit(onSubmit, focusFirstError)} className="w-full">
       <FormCard title={title} footer={footer}>
 
         {!isB2B && (
@@ -231,9 +276,9 @@ export function OrderForm({
               <button
                 type="button"
                 onClick={() => setIsCreatingCustomer(true)}
-                className="text-xs font-medium text-coffee-fruit hover:text-warm-roast transition-colors hover:underline focus:outline-none"
+                className="text-xs font-medium text-coffee-fruit hover:text-warm-roast transition-colors hover:underline max-md:min-h-11"
               >
-                Create a new Customer
+                {t('order_form_add_customer')}
               </button>
             </div>
             <div className="flex gap-2">
@@ -244,6 +289,7 @@ export function OrderForm({
                   render={({ field }) => (
                     <Popover open={customerOpen} onOpenChange={setCustomerOpen}>
                       <PopoverTrigger
+                        id="customer_id"
                         render={
                           <Button
                             variant="outline"
@@ -259,19 +305,22 @@ export function OrderForm({
                       >
                           {field.value
                             ? <span className="truncate">{customersList.find((c) => c.id === field.value)?.full_name}</span>
-                            : "Select a customer..."}
+                            : t('order_form_select_customer')}
                           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                       </PopoverTrigger>
                       <PopoverContent className="w-[300px] sm:w-[400px] p-0 bg-white-pergamino border-warm-roast/10 rounded-xl overflow-hidden shadow-xl" align="start">
-                        <Command>
-                          <CommandInput placeholder="Search customers..." className="h-10 text-base sm:text-sm" />
+                        <Command filter={(value, search, keywords) =>
+                          normalizeText([value, ...(keywords ?? [])].join(" ")).includes(normalizeText(search)) ? 1 : 0
+                        }>
+                          <CommandInput placeholder={t('order_form_search_customer')} className="h-10 text-base sm:text-sm" />
                           <CommandList>
-                            <CommandEmpty className="py-6 text-center text-sm text-expresso/60">No customer found.</CommandEmpty>
+                            <CommandEmpty className="py-6 text-center text-sm text-expresso/60">{t('order_form_customer_not_found')}</CommandEmpty>
                             <CommandGroup className="max-h-[300px] overflow-auto">
                               {customersList.map((c) => (
                                 <CommandItem
                                   key={c.id}
-                                  value={c.full_name}
+                                  value={c.id}
+                                  keywords={[c.full_name, c.company_name ?? "", c.phone ?? ""]}
                                   onSelect={() => {
                                     field.onChange(c.id);
                                     setCustomerOpen(false);
@@ -296,16 +345,47 @@ export function OrderForm({
                   )}
                 />
                 {errors.customer_id && (
-                  <p className="text-xs text-red-500 mt-1 font-medium">{errors.customer_id.message}</p>
+                  <p className="text-xs text-red-500 mt-1 font-medium">{errorMessage(errors.customer_id)}</p>
                 )}
               </div>
             </div>
           </div>
         )}
 
+        {repeatable.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm text-expresso">{t('order_form_repeat')}</p>
+            <div className="flex flex-col gap-2">
+              {repeatable.map((order) => (
+                <button
+                  key={order.id}
+                  type="button"
+                  aria-pressed={repeatedId === order.id}
+                  onClick={() => repeat(order)}
+                  className={cn(
+                    "flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm text-expresso transition-colors",
+                    repeatedId === order.id
+                      ? "border-coffee-fruit bg-coffee-fruit/10"
+                      : "border-warm-roast/20 bg-warm-roast/5 hover:bg-warm-roast/10"
+                  )}
+                >
+                  {repeatedId === order.id && <Check className="h-4 w-4 shrink-0 text-coffee-fruit" />}
+                  <span className="flex-1">
+                    <span className="font-bold">
+                      {formatBags(order)} · {inventoryItems.find((i) => i.id === order.inventory_id)?.item_name ?? t('order_no_coffee')}
+                    </span>
+                    <span className="block text-xs text-expresso/70">{optionLabel(PREPARATION_METHODS, order.preparation_method, t)}</span>
+                  </span>
+                  <span className="shrink-0 font-bold">{formatCurrency(order.total_price, settings)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="space-y-2">
           <Label htmlFor="inventory_id" className="text-expresso">
-            {t('order_form_coffee_bean')} <span className="text-expresso/50 font-normal text-xs ml-1">{t('order_form_optional')}</span>
+            {t('order_form_coffee_bean')}
           </Label>
           <Controller
             control={control}
@@ -314,7 +394,7 @@ export function OrderForm({
               <Select
                 value={field.value || "none"}
                 onValueChange={(val) => field.onChange(val === "none" ? "" : val)}
-                disabled={!!initialData?.id}
+                disabled={coffeeIsFixed}
               >
                 <SelectTrigger className="w-full border-warm-roast/30 focus:ring-coffee-fruit">
                   <SelectValue placeholder={t('order_form_select_bean')} />
@@ -336,19 +416,19 @@ export function OrderForm({
               </Select>
             )}
           />
-          {!initialData?.id && (
+          {!coffeeIsFixed && (
             <p className="text-xs text-expresso/60">
               {t('order_form_deduct_info').replace('{loss}', roastLossPercentage.toFixed(1))}
             </p>
           )}
-          {initialData?.id && (
+          {coffeeIsFixed && (
             <p className="text-xs text-orange-600/80">
               {t('order_form_inventory_warning')}
             </p>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
           <div className="space-y-2">
             <Label htmlFor="preparation_method" className="text-expresso">
               {t('order_form_preparation')} <span className="text-red-500">*</span>
@@ -371,48 +451,26 @@ export function OrderForm({
                 </Select>
               )}
             />
-            {errors.preparation_method && <p className="text-red-500 text-xs font-medium">{errors.preparation_method.message}</p>}
+            {errors.preparation_method && <p className="text-red-500 text-xs font-medium">{errorMessage(errors.preparation_method)}</p>}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="roast_level" className="text-expresso">
-              {t('order_form_roast_level')} <span className="text-red-500">*</span>
-            </Label>
-            <Controller
-              control={control}
-              name="roast_level"
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger className="w-full border-warm-roast/30 focus:ring-coffee-fruit">
-                    <SelectValue placeholder={t('order_form_select_roast')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ROAST_LEVELS.map((roast) => (
-                      <SelectItem key={roast.value} value={roast.value}>
-                        {t(roast.labelKey)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-            {errors.roast_level && <p className="text-red-500 text-xs font-medium">{errors.roast_level.message}</p>}
-          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Bag size times bags, rather than the order's total grams: typing the
+            total in one box and the bags in another is easy to mix up. */}
+        <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
-            <Label htmlFor="amount_grams" className="text-expresso">
-              {t('order_form_amount')} <span className="text-red-500">*</span>
+            <Label htmlFor="bag_size" className="text-expresso">
+              {t('order_form_bag_size')} <span className="text-red-500">*</span>
             </Label>
             <Input
-              id="amount_grams"
+              id="bag_size"
               type="number"
-              placeholder="e.g. 2000"
-              {...register('amount_grams', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
-              className=""
+              inputMode="numeric"
+              min="1"
+              value={bagSize}
+              onChange={(e) => setBags(e.target.value, bagCount)}
             />
-            {errors.amount_grams && <p className="text-red-500 text-xs font-medium">{errors.amount_grams.message}</p>}
           </div>
 
           <div className="space-y-2">
@@ -422,23 +480,48 @@ export function OrderForm({
             <Input
               id="bag_count"
               type="number"
+              inputMode="numeric"
               min="1"
               step="1"
-              {...register('bag_count', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
-              className=""
+              value={bagCount}
+              onChange={(e) => setBags(bagSize, e.target.value)}
             />
-            {errors.bag_count && <p className="text-red-500 text-xs font-medium">{errors.bag_count.message}</p>}
           </div>
 
+          <div className="col-span-2 flex flex-wrap items-center gap-2">
+            {BAG_SIZES.map((size) => (
+              <Button
+                key={size}
+                type="button"
+                variant={Number(bagSize) === size ? "secondary" : "outline"}
+                aria-pressed={Number(bagSize) === size}
+                onClick={() => setBags(String(size), bagCount)}
+                className="max-md:min-h-11"
+              >
+                {formatWeight(size)}
+              </Button>
+            ))}
+            {Number(watchedAmountGrams) > 0 && (
+              <span className="ml-auto text-sm font-bold text-expresso">
+                {t('order_form_bags_total').replace('{total}', formatWeight(watchedAmountGrams))}
+              </span>
+            )}
+          </div>
+          {errors.bag_count
+            ? <p className="col-span-2 text-red-500 text-xs font-medium">{errorMessage(errors.bag_count)}</p>
+            : errors.amount_grams && <p className="col-span-2 text-red-500 text-xs font-medium">{errorMessage(errors.amount_grams)}</p>}
+        </div>
+
+        <div>
           <div className="space-y-2">
             <Label htmlFor="total_price" className="text-expresso">
-              {t('order_form_total_price')} <span className="text-red-500">*</span>
+              {t('order_form_total_price').replace('{symbol}', settings?.currency_symbol || '$')} <span className="text-red-500">*</span>
             </Label>
             <Input
               id="total_price"
               type="number"
+              inputMode="decimal"
               step="0.01"
-              placeholder="0.00"
               {...register('total_price', { setValueAs: (v) => v === '' ? undefined : Number(v) })}
               className=""
             />
@@ -447,7 +530,7 @@ export function OrderForm({
                 {t('of_price_from_custom').replace('{price}', formatCurrency(customPricePerKg, settings))}
               </p>
             )}
-            {errors.total_price && <p className="text-red-500 text-xs font-medium">{errors.total_price.message}</p>}
+            {errors.total_price && <p className="text-red-500 text-xs font-medium">{errorMessage(errors.total_price)}</p>}
           </div>
         </div>
 
@@ -491,19 +574,6 @@ export function OrderForm({
               className=""
             />
           </div>
-
-          {!isB2B && (
-            <div className="space-y-2">
-              <Label htmlFor="pos_reference" className="text-expresso">
-                {t('order_form_pos_reference')} <span className="text-xs text-expresso/50 font-normal ml-1">{t('order_form_optional')}</span>
-              </Label>
-              <Input
-                id="pos_reference"
-                placeholder={t('order_form_pos_reference_placeholder')}
-                {...register('pos_reference')}
-              />
-            </div>
-          )}
 
           {isB2B && (
             <div className="space-y-4 col-span-2 mt-2">
@@ -558,11 +628,55 @@ export function OrderForm({
                   {...register('company_name')}
                   className=""
                 />
-                {errors.company_name && <p className="text-red-500 text-xs font-medium">{errors.company_name.message}</p>}
+                {errors.company_name && <p className="text-red-500 text-xs font-medium">{errorMessage(errors.company_name)}</p>}
               </div>
             </div>
           )}
         </div>
+        <details open={initialData && (initialData.roast_level !== "Medium" || !!initialData.pos_reference)}>
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-coffee-fruit">
+            {t('order_form_more')}
+          </summary>
+          <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="roast_level" className="text-expresso">
+              {t('order_form_roast_level')} <span className="text-red-500">*</span>
+            </Label>
+            <Controller
+              control={control}
+              name="roast_level"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger className="w-full border-warm-roast/30 focus:ring-coffee-fruit">
+                    <SelectValue placeholder={t('order_form_select_roast')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ROAST_LEVELS.map((roast) => (
+                      <SelectItem key={roast.value} value={roast.value}>
+                        {t(roast.labelKey)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+            {errors.roast_level && <p className="text-red-500 text-xs font-medium">{errorMessage(errors.roast_level)}</p>}
+          </div>
+
+          {!isB2B && (
+            <div className="space-y-2">
+              <Label htmlFor="pos_reference" className="text-expresso">
+                {t('order_form_pos_reference')} <span className="text-xs text-expresso/50 font-normal ml-1">{t('order_form_optional')}</span>
+              </Label>
+              <Input
+                id="pos_reference"
+                placeholder={t('order_form_pos_reference_placeholder')}
+                {...register('pos_reference')}
+              />
+            </div>
+          )}
+          </div>
+        </details>
       </FormCard>
     </form>
 

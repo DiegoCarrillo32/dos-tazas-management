@@ -104,12 +104,15 @@ import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from 
 import { pickOrder, setLotCoffee, undoPick } from '@/actions/picking'
 import type { RoastAppStock } from '@/types/roastApp'
 import type { PickPart } from '@/utils/picking'
+import type { RepeatableOrder } from '@/utils/repeatOrders'
 
 // ─── Query Keys ──────────────────────────────────────────────
 export const queryKeys = {
   orders: ['orders'] as const,
   completedOrders: ['orders', 'completed'] as const,
   customers: ['customers'] as const,
+  // Under `orders`, so any order change refreshes it.
+  customerOrders: (customerId: string) => ['orders', 'customer', customerId] as const,
   inventory: ['inventory'] as const,
   roastAppStock: ['roast_app_stock'] as const,
   settings: ['settings'] as const,
@@ -159,6 +162,15 @@ export function useCustomers() {
   return useQuery<CustomerWithLastPurchase[]>({
     queryKey: queryKeys.customers,
     queryFn: () => fetchJson('/api/customers'),
+  })
+}
+
+/** A customer's latest orders, to repeat one. */
+export function useCustomerOrders(customerId: string) {
+  return useQuery<RepeatableOrder[]>({
+    queryKey: queryKeys.customerOrders(customerId),
+    queryFn: () => fetchJson(`/api/customers/${customerId}/orders`),
+    enabled: !!customerId,
   })
 }
 

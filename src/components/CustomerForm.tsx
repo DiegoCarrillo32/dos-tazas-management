@@ -11,6 +11,7 @@ import { FormCard } from '@/components/ui/form-card'
 import type { CustomerRecord } from '@/types'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { useCreateCustomer, useUpdateCustomer } from '@/hooks/queries'
+import { errorText } from '@/i18n/dictionaries'
 import { toast } from 'sonner'
 
 
@@ -48,7 +49,7 @@ export function CustomerForm({ initialData, onSuccess, onCancel, inline = false 
     }
 
     const onMutationSuccess = (savedCustomer: CustomerRecord) => {
-      toast.success(initialData ? 'Customer updated successfully' : 'Customer created successfully')
+      toast.success(t('cust_form_saved'))
       if (onSuccess) onSuccess(savedCustomer)
       if (!onSuccess && !initialData) {
         reset()
@@ -56,7 +57,7 @@ export function CustomerForm({ initialData, onSuccess, onCancel, inline = false 
     }
 
     const onMutationError = (err: Error) => {
-      toast.error(err.message || 'Failed to save customer')
+      toast.error(errorText(t, err, 'cust_form_failed'))
     }
 
     if (initialData?.id) {
@@ -101,18 +102,18 @@ export function CustomerForm({ initialData, onSuccess, onCancel, inline = false 
           <Label htmlFor="full_name" className="text-expresso">{t('cust_form_full_name')} <span className="text-red-500">*</span></Label>
           <Input 
             id="full_name" 
-            placeholder="e.g. John Doe" 
+            autoComplete="off"
             {...register('full_name')}
             className=""
           />
-          {errors.full_name && <p className="text-red-500 text-xs font-medium">{errors.full_name.message}</p>}
+          {errors.full_name && <p className="text-red-500 text-xs font-medium">{t('cust_form_err_name')}</p>}
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="phone" className="text-expresso">{t('cust_form_phone')}</Label>
           <Input 
             id="phone" 
-            placeholder="e.g. +1 234 567 8900" 
+            type="tel"
             {...register('phone')}
             className=""
           />
@@ -123,7 +124,6 @@ export function CustomerForm({ initialData, onSuccess, onCancel, inline = false 
           <Label htmlFor="address" className="text-expresso">{t('cust_form_address')}</Label>
           <Input 
             id="address" 
-            placeholder="e.g. 123 Coffee St, Bean City" 
             {...register('address')}
             className=""
           />
