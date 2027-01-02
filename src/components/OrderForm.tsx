@@ -46,6 +46,10 @@ interface OrderFormProps {
   initialData?: OrderInsertParams & { id?: string; fulfillment_status?: FulfillmentStatus };
   /** A new order brings its id. */
   onSuccess?: (id?: string) => void;
+  /** Hands the new order over instead of saving it. */
+  onDraft?: (params: OrderInsertParams, customer: string) => void;
+  /** Orders handed over before, which this one can go together with. */
+  drafts?: OrderWithCustomer[];
   onCancel?: () => void;
   isB2B?: boolean;
   /** Any line of the order this coffee belongs to, which already says who the customer is. */
@@ -58,6 +62,8 @@ export function OrderForm({
   settings,
   initialData,
   onSuccess,
+  onDraft,
+  drafts = [],
   onCancel,
   isB2B = false,
   joins: initialJoins,
@@ -181,7 +187,7 @@ export function OrderForm({
   const [joinTo, setJoinTo] = useState<string | null>(null);
   const waiting = isB2B || initialData?.id || joins || !watch('customer_id')
     ? []
-    : groupDeliveries((openOrders ?? []).filter((o) => o.customer_id === watch('customer_id'))).filter((d) => d.status !== 'delivered');
+    : groupDeliveries([...(openOrders ?? []), ...drafts].filter((o) => o.customer_id === watch('customer_id'))).filter((d) => d.status !== 'delivered');
   const joined = waiting.find((d) => d.id === joinTo);
 
   const { data: customerOrders } = useCustomerOrders(isB2B || initialData?.id ? '' : watch('customer_id'));
@@ -234,6 +240,11 @@ export function OrderForm({
       company_name: data.company_name || null,
       partner_id: data.partner_id || null,
     };
+
+    if (onDraft) {
+      onDraft({ ...payload, bag_count: data.bag_count ?? 1, delivery_id: joined?.id ?? null }, customersList.find((c) => c.id === data.customer_id)?.full_name ?? '');
+      return;
+    }
 
     const onMutationSuccess = (result?: { id?: string; stock_went_negative?: boolean }) => {
       toast.success(initialData?.id ? t('of_order_updated') : t('of_order_created'));
@@ -294,7 +305,7 @@ export function OrderForm({
           {t('cancel')}
         </Button>
       )}
-      {!initialData?.id && (
+      {!initialData?.id && !onDraft && (
         <Button
           // Not a submit button: Enter would press it, being the form's first.
           type="button"
@@ -319,7 +330,7 @@ export function OrderForm({
           ? t('loading')
           : initialData?.id
             ? t('order_form_update')
-            : t(joins ? 'order_add_coffee' : 'order_form_create')}
+            : t(onDraft ? 'order_form_draft' : joins ? 'order_add_coffee' : 'order_form_create')}
       </Button>
     </>
   );
@@ -328,6 +339,7 @@ export function OrderForm({
     <>
     <form onSubmit={handleSubmit(onSubmit, focusFirstError)} className="w-full">
       <FormCard title={title} footer={footer}>
+        {onDraft && <p className="text-sm text-expresso/70">{t('order_form_draft_hint')}</p>}
 
         {joins?.customer && (
           <p className="text-expresso">

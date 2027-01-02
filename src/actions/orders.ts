@@ -86,7 +86,11 @@ async function deliveryLines(supabase: SupabaseClient, id: string) {
 }
 
 export const createOrder = authActionClient
-  .schema(orderSchema.extend({ delivery_id: orderId.nullable().optional() }))
+  .schema(orderSchema.extend({
+    delivery_id: orderId.nullable().optional(),
+    /** Chosen by the screen, so that saving again after a lost answer doesn't repeat the order. */
+    id: orderId.optional(),
+  }))
   .action(async ({ parsedInput: { delivery_id: joins, ...params }, ctx: { user, supabase } }) => {
 
   // A line joining an order takes its customer, whatever the form says.
@@ -161,6 +165,10 @@ export const createOrder = authActionClient
     .select()
     .single()
 
+  if (error?.code === '23505' && params.id) {
+    const { data: existing } = await supabase.from('orders').select().eq('id', params.id).eq('user_id', user.id).single()
+    if (existing) return { ...existing, stock_went_negative: false }
+  }
   if (error) {
     console.error('Error creating order:', error)
     throw new Error(error.message)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OrderWithCustomer } from '@/types'
-import { bagsMissing, gramsToFinish, gramsTaken, NO_SHARE, partsByLine, readContainerCode, tidy, type Share, type Take } from './boxPacking'
+import { bagsMissing, gramsToFinish, gramsTaken, NO_SHARE, partsByLine, readContainerCode, tidy, type Share, type Take, removeNew, type NewOrder } from './boxPacking'
 
 const share = (extra: Partial<Share>): Share => ({ ...NO_SHARE, ...extra })
 const take = (container: string, to: Take['to']): Take => ({ id: container, container, coffeeId: 'honey', to })
@@ -50,5 +50,19 @@ describe('tidy', () => {
   it('takes back the grams of a bag that is no longer started', () => {
     const takes = [take('E-03', {}), take('E-04', { a: share({ bags: 1, finish: 400 }) })]
     expect(tidy(takes, [line('a')])[1].to).toEqual({ a: share({ bags: 1 }) })
+  })
+})
+
+describe('removeNew', () => {
+  const entry = (id: string, delivery_id: string | null = null) => ({ params: { delivery_id }, line: { id, delivery_id } }) as NewOrder
+  const left = (news: NewOrder[]) => news.map(({ params, line }) => [line.id, line.delivery_id, params.delivery_id])
+
+  it('keeps together those that were going with it', () => {
+    expect(left(removeNew([entry('a'), entry('b', 'a'), entry('c', 'a'), entry('d', 'saved')], 'a')))
+      .toEqual([['b', null, null], ['c', 'b', 'b'], ['d', 'saved', 'saved']])
+  })
+
+  it('leaves the rest alone when it was not the first', () => {
+    expect(left(removeNew([entry('a'), entry('b', 'a')], 'b'))).toEqual([['a', null, null]])
   })
 })
