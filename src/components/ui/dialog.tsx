@@ -51,7 +51,8 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      {/* Without forceRender, a dialog opened from another one doesn't cover it. */}
+      <DialogOverlay forceRender />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
@@ -70,8 +71,6 @@ function DialogContent({
           "max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]",
           // Slide up from the edge instead of zooming in from the middle.
           "max-sm:duration-200 max-sm:data-open:zoom-in-100 max-sm:data-closed:zoom-out-100 max-sm:data-open:slide-in-from-bottom-full max-sm:data-closed:slide-out-to-bottom-full",
-          // A sheet opened from inside another insets so the parent's edge stays visible.
-          "max-sm:data-nested:mx-2 max-sm:data-nested:mb-2 max-sm:data-nested:rounded-b-2xl",
           className
         )}
         {...props}
@@ -129,8 +128,8 @@ function DialogFooter({
       className={cn(
         "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
         // In a sheet the actions stay put while the body scrolls, and clear the
-        // home indicator. The negative margin has to match DialogContent's padding.
-        "max-sm:sticky max-sm:bottom-0 max-sm:rounded-b-none max-sm:-mb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]",
+        // home indicator. The negative margin and offset have to match DialogContent's padding.
+        "max-sm:sticky max-sm:-bottom-[max(1rem,env(safe-area-inset-bottom))] max-sm:rounded-b-none max-sm:-mb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]",
         // Full-width, comfortable actions on a phone.
         "max-sm:[&>button]:w-full max-sm:[&>button]:min-h-11",
         className

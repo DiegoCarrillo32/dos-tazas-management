@@ -17,14 +17,14 @@ import {
 } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CustomerForm } from "@/components/CustomerForm";
 import { FormCard } from "@/components/ui/form-card";
 import { GenericModal } from "@/components/ui/GenericModal";
-import type { CustomerRecord, FulfillmentStatus, OrderInsertParams, OrderWithCustomer, InventoryRecord, UserSettingsRecord } from "@/types";
+import type { CustomerRecord, OrderInsertParams, OrderWithCustomer, InventoryRecord, UserSettingsRecord } from "@/types";
 import { useTranslation } from "@/i18n/LanguageProvider";
-import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders, useOrders, useRoastAppStock } from '@/hooks/queries';
+import { useCreateOrder, useUpdateOrder, useUpdatePayment, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders, useOrders, useRoastAppStock } from '@/hooks/queries';
 import { errorText, type DictionaryKey } from "@/i18n/dictionaries";
 import { toast } from "sonner";
 import { formatBags, formatCurrency, formatKg, formatWeight, normalizeText } from "@/lib/format";
@@ -32,6 +32,7 @@ import { BAG_SIZES, optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from "@/con
 import { roastLossPercentage as calculateRoastLossPercentage } from "@/utils/calculations";
 import { containersFor } from "@/utils/picking";
 import { groupDeliveries } from "@/utils/deliveries";
+import { splitGrind } from "@/utils/splitGrind";
 import { distinctOrders, type RepeatableOrder } from "@/utils/repeatOrders";
 
 
@@ -43,11 +44,11 @@ interface OrderFormProps {
   inventoryItems?: InventoryRecord[];
   settings?: UserSettingsRecord;
   /** The order to edit or, without an id, what a new one starts with. */
-  initialData?: OrderInsertParams & { id?: string; fulfillment_status?: FulfillmentStatus };
+  initialData?: OrderInsertParams & { id?: string } & Partial<Pick<OrderWithCustomer, 'fulfillment_status' | 'payment_status' | 'picking'>>;
   /** A new order brings its id. */
   onSuccess?: (id?: string) => void;
-  /** Hands the new order over instead of saving it. */
-  onDraft?: (params: OrderInsertParams, customer: string) => void;
+  /** Hands the new order over instead of saving it: its coffee, or two lines if its bags have different grinds. */
+  onDraft?: (lines: OrderInsertParams[], customer: string) => void;
   /** Orders handed over before, which this one can go together with. */
   drafts?: OrderWithCustomer[];
   onCancel?: () => void;
@@ -84,7 +85,7 @@ export function OrderForm({
     register,
     reset,
     watch,
-    formState: { errors, touchedFields, isSubmitted },
+    formState: { errors, touchedFields, isSubmitted, isSubmitting },
   } = useForm<OrderFormValues>({
     // The B2B form has no customer picker, so it needs the extra rule that a
     // partner or a company name must identify the buyer.
@@ -127,7 +128,8 @@ export function OrderForm({
   const { data: partnersData } = usePartners();
   const partners = Array.isArray(partnersData) ? partnersData : [];
   const { data: bagTypes } = useBagTypes();
-  const isPending = createMutation.isPending || updateMutation.isPending;
+  const updatePayment = useUpdatePayment();
+  const isPending = isSubmitting;
 
   const roastLossPercentage = settings ? calculateRoastLossPercentage(settings) : 20;
 
@@ -160,6 +162,19 @@ export function OrderForm({
     setValue('bag_count', Number(count), { shouldValidate: isSubmitted });
     setValue('amount_grams', Number(size) * (Number(count) || 1), { shouldValidate: isSubmitted });
   };
+
+  // --- Bags with another grind ------------------------------------------------
+  // They are saved as another line of the same order. The ids are kept, so that
+  // saving again after an error doesn't repeat what was already saved.
+  const isPacked = !!initialData?.id && !!initialData.picking;
+  const [otherGrind, setOtherGrind] = useState<{ id: string; mainId: string; bags: string; grind: string } | null>(null);
+  const canSplit = Number(bagCount) > 1 && (!initialData?.id || (!isPacked && initialData.fulfillment_status === 'pending'));
+  const other = canSplit ? otherGrind : null;
+  const otherBags = Number(other?.bags);
+  const otherError = !other ? null
+    : !Number.isInteger(otherBags) || otherBags < 1 || otherBags >= Number(bagCount)
+      ? t('order_split_bags_error').replace('{max}', String(Number(bagCount) - 1))
+      : !other.grind || other.grind === watch('preparation_method') ? t('order_split_grind_error') : null;
 
   // --- Roasted coffee -------------------------------------------------------
   // Orders are packed from the roasting app's containers, so that is the
@@ -225,7 +240,11 @@ export function OrderForm({
     setIsCreatingCustomer(false);
   };
 
-  const onSubmit = (data: OrderFormValues) => {
+  const onSubmit = async (data: OrderFormValues) => {
+    if (otherError) {
+      document.getElementById('other_bags')?.focus();
+      return;
+    }
     const payload = {
       customer_id: data.customer_id,
       preparation_method: data.preparation_method,
@@ -235,14 +254,16 @@ export function OrderForm({
       origin_notes: data.origin_notes || null,
       pos_reference: data.pos_reference?.trim() || null,
       inventory_id: data.inventory_id || null,
-      bag_count: data.bag_count,
+      bag_count: data.bag_count ?? 1,
       bag_type_id: data.bag_type_id || null,
       company_name: data.company_name || null,
       partner_id: data.partner_id || null,
     };
 
+    const [main, split] = other ? splitGrind(payload, { bags: otherBags, grind: other.grind }) : [payload];
+
     if (onDraft) {
-      onDraft({ ...payload, bag_count: data.bag_count ?? 1, delivery_id: joined?.id ?? null }, customersList.find((c) => c.id === data.customer_id)?.full_name ?? '');
+      onDraft([main, ...(split ? [split] : [])].map((line) => ({ ...line, delivery_id: joined?.id ?? null })), customersList.find((c) => c.id === data.customer_id)?.full_name ?? '');
       return;
     }
 
@@ -255,6 +276,7 @@ export function OrderForm({
         reset({ ...data, inventory_id: undefined, amount_grams: undefined, bag_count: 1, total_price: undefined, origin_notes: "", pos_reference: "" });
         setBagSize("");
         setBagCount("1");
+        setOtherGrind(null);
         return;
       }
       if (onSuccess) onSuccess(result?.id);
@@ -263,23 +285,32 @@ export function OrderForm({
       }
     };
 
-    const onMutationError = (err: Error) => {
-      toast.error(errorText(t, err, 'of_order_failed'));
-    };
-
-    if (initialData?.id) {
-      updateMutation.mutate(
+    let saved: { id?: string; stock_went_negative?: boolean } | undefined;
+    try {
+      saved = initialData?.id
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { id: initialData.id, params: payload as any },
-        { onSuccess: onMutationSuccess, onError: onMutationError }
-      );
-    } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      createMutation.mutate({ ...payload, delivery_id: joins?.id ?? joined?.lines[0].id } as any, {
-        onSuccess: onMutationSuccess,
-        onError: onMutationError,
-      });
+        ? await updateMutation.mutateAsync({ id: initialData.id, params: main as any })
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        : await createMutation.mutateAsync({ ...main, id: other?.mainId, delivery_id: joins?.id ?? joined?.lines[0].id } as any);
+    } catch (err) {
+      toast.error(errorText(t, err as Error, 'of_order_failed'));
+      return;
     }
+
+    if (split && other) {
+      const id = initialData?.id ?? saved?.id;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await createMutation.mutateAsync({ ...split, id: other.id, delivery_id: id } as any);
+        // New lines start unpaid.
+        if (id && initialData?.payment_status === 'paid') await updatePayment.mutateAsync({ id, status: 'paid' });
+      } catch (err) {
+        console.error('Error saving the other grind:', err);
+        toast.error(t('order_split_unsaved'));
+        return;
+      }
+    }
+    onMutationSuccess(saved);
   };
 
   const focusFirstError = (invalid: typeof errors) => {
@@ -623,6 +654,64 @@ export function OrderForm({
             ? <p className="col-span-2 text-red-500 text-xs font-medium">{errorMessage(errors.bag_count)}</p>
             : errors.amount_grams && <p className="col-span-2 text-red-500 text-xs font-medium">{errorMessage(errors.amount_grams)}</p>}
         </div>
+
+        {isPacked && Number(bagCount) > 1 && <p className="text-xs text-expresso/60">{t('order_split_packed')}</p>}
+        {canSplit && !other && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOtherGrind({ id: crypto.randomUUID(), mainId: crypto.randomUUID(), bags: '1', grind: '' })}
+            className="w-full gap-2 max-md:min-h-11"
+          >
+            <Plus className="h-4 w-4" />
+            {t('order_split')}
+          </Button>
+        )}
+        {other && (
+          <fieldset className="space-y-3 rounded-xl border border-warm-roast/20 bg-warm-roast/5 p-3">
+            <legend className="sr-only">{t('order_split')}</legend>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="other_bags" className="text-expresso">{t('order_split_bags')}</Label>
+                <Input
+                  id="other_bags"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max={Number(bagCount) - 1}
+                  step="1"
+                  value={other.bags}
+                  onChange={(e) => setOtherGrind({ ...other, bags: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="other_grind" className="text-expresso">{t('order_split_grind')}</Label>
+                <Select value={other.grind || null} onValueChange={(grind) => setOtherGrind({ ...other, grind: grind ?? '' })}>
+                  <SelectTrigger id="other_grind" className="w-full border-warm-roast/30 focus:ring-coffee-fruit">
+                    <SelectValue>{(grind: string | null) => (grind ? optionLabel(PREPARATION_METHODS, grind, t) : t('order_split_choose'))}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PREPARATION_METHODS.filter((m) => m.value !== watch('preparation_method')).map((m) => (
+                      <SelectItem key={m.value} value={m.value}>{t(m.labelKey)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {otherError
+              ? <p className={cn("text-xs", isSubmitted ? "font-medium text-red-500" : "text-expresso/60")}>{otherError}</p>
+              : (
+                <p className="text-xs text-expresso/70">
+                  {t('order_split_summary')
+                    .replace('{main}', `${Number(bagCount) - otherBags} ${optionLabel(PREPARATION_METHODS, watch('preparation_method'), t)}`)
+                    .replace('{other}', `${otherBags} ${optionLabel(PREPARATION_METHODS, other.grind, t)}`)}
+                </p>
+              )}
+            <Button type="button" variant="outline" size="sm" onClick={() => setOtherGrind(null)} className="max-md:min-h-11">
+              {t('order_split_remove')}
+            </Button>
+          </fieldset>
+        )}
 
         <div>
           <div className="space-y-2">

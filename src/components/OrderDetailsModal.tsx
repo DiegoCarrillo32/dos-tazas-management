@@ -80,14 +80,17 @@ export function OrderDetailsModal({
   };
 
   const confirmDelete = (toDelete: OrderWithCustomer[]) => {
+    // The server refuses these, and only after deleting the ones before.
+    if (toDelete.some((l) => l.picking)) {
+      toast.error(t('pick_undo_before_delete'));
+      return;
+    }
     const isWhole = toDelete.length === lines.length;
     showConfirm(
       t(isWhole ? 'order_delete_title' : 'order_remove_coffee'),
       t(isWhole ? 'delete_confirm' : 'order_remove_confirm'),
       async () => {
         try {
-          // Checked first, so an order isn't left half deleted.
-          if (toDelete.some((l) => l.picking)) throw new Error('pick_undo_before_delete');
           for (const line of toDelete) await deleteMutation.mutateAsync(line.id);
           if (isWhole) onClose?.();
         } catch (err) {
