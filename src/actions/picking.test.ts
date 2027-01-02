@@ -101,6 +101,7 @@ describe('pickOrder', () => {
     ['it is switched off', () => vi.stubEnv('VENTAS_ALISTAR', ''), 'pick_off'],
     ['the account is another', () => vi.stubEnv('VENTAS_USER_ID', 'other'), 'pick_off'],
     ['it was already picked', () => { order.picking = picking }, 'pick_already'],
+    ['it was packed before picking existed', () => { order.fulfillment_status = 'roasted' }, 'pick_already_packed'],
   ])('does not call the roasting app when %s', async (_, arrange, message) => {
     arrange()
     expect((await pickOrder({ id: ID, parts }))?.serverError).toBe(message)
@@ -109,11 +110,11 @@ describe('pickOrder', () => {
 })
 
 describe('undoPick', () => {
-  it('puts the coffee back and a delivered order returns to roasted', async () => {
+  it('puts the coffee back and the order returns to pending', async () => {
     order = { ...order, picking, fulfillment_status: 'delivered' }
     expect((await undoPick({ id: ID }))?.data).toEqual({ success: true })
     expect(fetchMock.mock.calls[0][0]).toMatch(`/salidas/${ID}/anular`)
-    expect(updates).toEqual([{ picking: null, fulfillment_status: 'roasted' }])
+    expect(updates).toEqual([{ picking: null, fulfillment_status: 'pending' }])
   })
 
   it('keeps the order picked when the coffee cannot go back', async () => {
@@ -124,9 +125,19 @@ describe('undoPick', () => {
 })
 
 describe('orders while picking is on', () => {
-  it('can only be delivered once picked', async () => {
-    expect((await updateFulfillmentStatus({ id: ID, status: 'delivered' }))?.serverError).toBe('pick_before_delivery')
-    order.picking = picking
+  it.each(['roasted', 'delivered'] as const)('only leave pending by picking them (%s)', async (status) => {
+    expect((await updateFulfillmentStatus({ id: ID, status }))?.serverError).toBe('pick_before_packing')
+    expect(updates).toEqual([])
+  })
+
+  it('can be delivered once picked, but not sent back to pending', async () => {
+    order = { ...order, picking, fulfillment_status: 'roasted' }
+    expect((await updateFulfillmentStatus({ id: ID, status: 'delivered' }))?.serverError).toBeUndefined()
+    expect((await updateFulfillmentStatus({ id: ID, status: 'pending' }))?.serverError).toBe('pick_undo_before_pending')
+  })
+
+  it('can be delivered without picking if they were already packed', async () => {
+    order.fulfillment_status = 'roasted'
     expect((await updateFulfillmentStatus({ id: ID, status: 'delivered' }))?.serverError).toBeUndefined()
   })
 
