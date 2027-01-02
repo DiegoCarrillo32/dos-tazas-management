@@ -33,23 +33,23 @@ export default function OrdersPage() {
         title={t('orders_title')}
         subtitle={t('orders_subtitle')}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-row-reverse">
             <Button
               variant="outline"
               onClick={() => exportOrdersPdf(orders || [], settings, t)}
               disabled={!orders || orders.length === 0}
-              className="border-warm-roast/30 text-warm-roast hover:bg-warm-roast/5 gap-2 rounded-full px-6"
+              className="border-warm-roast/30 text-warm-roast hover:bg-warm-roast/5 gap-2 rounded-full px-6 max-sm:min-h-11"
             >
               <FileDown className="h-5 w-5" />
-              <span className="hidden sm:inline font-bold">{t('orders_export_pdf')}</span>
+              <span className="max-sm:sr-only font-bold">{t('orders_export_pdf')}</span>
             </Button>
             <FormModal
               title={t('orders_create_new') || "Create New Order"}
               contentClassName="sm:max-w-[480px]"
               trigger={
-                <Button className="bg-warm-roast hover:bg-coffee-fruit text-white gap-2 shadow-sm rounded-full px-6">
+                <Button className="bg-warm-roast hover:bg-coffee-fruit text-white gap-2 shadow-sm rounded-full px-6 max-sm:min-h-11 max-sm:flex-1">
                   <Plus className="h-5 w-5" />
-                  <span className="hidden sm:inline font-bold">{t('orders_new')}</span>
+                  <span className="font-bold">{t('orders_new')}</span>
                 </Button>
               }
             >

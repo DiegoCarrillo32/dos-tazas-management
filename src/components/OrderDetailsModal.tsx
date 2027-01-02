@@ -22,7 +22,10 @@ const FULFILLMENT_STAGES: FulfillmentStatus[] = ["pending", "roasted", "delivere
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { errorText } from "@/i18n/dictionaries";
 import { OrderPickingSection, PickOrderForm } from "@/components/OrderPickingSection";
-import { useDeleteOrder, useUpdateFulfillment } from "@/hooks/queries";
+import { useDeleteOrder } from "@/hooks/queries";
+import { STAGE_LABELS, useOrderActions, usePickingRequired } from "@/hooks/use-order-actions";
+import { optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
+import { formatBags, formatCurrency } from "@/lib/format";
 import { GenericModal } from "@/components/ui/GenericModal";
 import { StatusBadge } from "@/components/ui/status-badge";
 
@@ -45,10 +48,19 @@ export function OrderDetailsModal({
   const [isEditing, setIsEditing] = useState(false);
   const [isPicking, setIsPicking] = useState(false);
   const deleteMutation = useDeleteOrder();
-  const fulfillmentMutation = useUpdateFulfillment();
+  const { moveTo, isPending: isMoving } = useOrderActions(order);
+  const pickingRequired = usePickingRequired();
+
+  // Leave out the moves the server refuses: a pending order moves on by being
+  // picked, and a picked one goes back by undoing that.
+  const stages = FULFILLMENT_STAGES.filter((stage) =>
+    stage !== order.fulfillment_status &&
+    !(order.fulfillment_status === 'pending' && pickingRequired) &&
+    !(stage === 'pending' && order.picking)
+  );
 
   const stageLabel = (stage: FulfillmentStatus) =>
-    stage === 'pending' ? t('orders_pending') : stage === 'roasted' ? t('orders_roasted') : t('orders_delivered');
+    t(STAGE_LABELS[stage]);
 
   const [modalState, setModalState] = useState<{
     isOpen: boolean
@@ -64,7 +76,7 @@ export function OrderDetailsModal({
 
   const handleDelete = () => {
     showConfirm(
-      "Delete Order",
+      t('order_delete_title'),
       t('delete_confirm') || 'Are you sure you want to delete this order?',
       () => {
         deleteMutation.mutate(order.id, {
@@ -117,8 +129,8 @@ export function OrderDetailsModal({
   };
 
   return (
-    <div className="bg-background rounded-xl overflow-hidden">
-      <div className="bg-expresso dark:bg-card p-6 text-white dark:text-foreground flex justify-between items-start">
+    <div className="flex max-h-[85dvh] flex-col overflow-hidden rounded-xl bg-background sm:max-h-[90dvh]">
+      <div className="shrink-0 bg-expresso dark:bg-card p-6 max-sm:p-4 text-white dark:text-foreground flex justify-between items-start">
         <div>
           <h2 className="text-2xl font-heading flex items-center gap-2">
             <User className="h-6 w-6" />
@@ -135,15 +147,15 @@ export function OrderDetailsModal({
         </div>
         <div className="text-right">
           <div className="text-2xl font-bold">
-            {settings?.currency_symbol || '$'}{Number(order.total_price).toFixed(2)}
+            {formatCurrency(order.total_price, settings)}
           </div>
           <div className="text-sm text-white/70 dark:text-muted-foreground">
-            {order.amount_grams}g {t('order_total')}
+            {formatBags(order)}
           </div>
         </div>
       </div>
 
-      <div className="p-6 space-y-6">
+      <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain p-6 max-sm:p-4">
         {/* Status Badges */}
         <div className="flex gap-3">
           <StatusBadge
@@ -158,7 +170,7 @@ export function OrderDetailsModal({
           >
             {fulfillmentIcons[order.fulfillment_status]}
             <span className="capitalize">
-              {order.fulfillment_status === 'pending' ? t('orders_pending') : order.fulfillment_status === 'roasted' ? t('orders_roasted') : t('orders_delivered')}
+              {stageLabel(order.fulfillment_status)}
             </span>
           </StatusBadge>
           <StatusBadge
@@ -172,53 +184,35 @@ export function OrderDetailsModal({
           </StatusBadge>
         </div>
 
-        {/* Move to — the phone's replacement for dragging between kanban
-            columns, which is pointer-only and therefore desktop-only. Uses the
-            same mutation the drag handler does, so there is no second path. */}
-        <div className="md:hidden">
-          <h3 className="font-heading text-base text-expresso">{t('orders_move_to')}</h3>
-          <div className="mt-3 flex flex-col gap-2">
-            {FULFILLMENT_STAGES.map((stage) => {
-              const isCurrent = order.fulfillment_status === stage
-              return (
-                <Button
-                  key={stage}
-                  variant={isCurrent ? "secondary" : "outline"}
-                  disabled={isCurrent || fulfillmentMutation.isPending}
-                  onClick={() =>
-                    fulfillmentMutation.mutate(
-                      { id: order.id, status: stage },
-                      {
-                        // The order leaves this column, so close deliberately and say where it went.
-                        onSuccess: () => {
-                          toast.success(t('orders_moved_to').replace('{stage}', stageLabel(stage)))
-                          onClose?.()
-                        },
-                        onError: (err) => toast.error(errorText(t, err, 'order_update_failed')),
-                      }
-                    )
-                  }
-                  className="min-h-14 w-full justify-start gap-3 rounded-xl text-base"
-                >
-                  {fulfillmentIcons[stage]}
-                  <span className="flex-1 text-left capitalize">{stageLabel(stage)}</span>
-                  {isCurrent && (
-                    <span className="text-xs font-normal text-expresso/60">{t('orders_move_current')}</span>
-                  )}
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-
         <OrderPickingSection order={order} onPick={() => setIsPicking(true)} onDone={onClose} />
+
+        {/* Any move, to fix a mistake; the card only offers the next step. */}
+        {stages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-expresso/70">{t('orders_move_to')}:</span>
+            {stages.map((stage) => (
+              <Button
+                key={stage}
+                variant="outline"
+                disabled={isMoving}
+                onClick={async () => {
+                  if (await moveTo(stage)) onClose?.()
+                }}
+                className="gap-2 max-md:min-h-11"
+              >
+                {fulfillmentIcons[stage]}
+                {stageLabel(stage)}
+              </Button>
+            ))}
+          </div>
+        )}
 
         {/* Coffee Details */}
         <div className="bg-muted/20 rounded-lg p-4 border border-border grid grid-cols-1 gap-4 sm:grid-cols-2">
           {order.inventory?.item_name && (
             <div className="sm:col-span-2 border-b border-border pb-3">
               <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">
-                {t('order_form_coffee_bean').split(' (')[0]}
+                {t('order_form_coffee_bean')}
               </div>
               <div className="flex items-center gap-2 text-foreground font-bold text-base">
                 <Coffee className="h-5 w-5 text-coffee-fruit" />
@@ -232,7 +226,7 @@ export function OrderDetailsModal({
             </div>
             <div className="flex items-center gap-2 text-foreground font-bold">
               <Coffee className="h-4 w-4 text-warm-roast" />
-              {order.roast_level}
+              {optionLabel(ROAST_LEVELS, order.roast_level, t)}
             </div>
           </div>
           <div>
@@ -241,7 +235,7 @@ export function OrderDetailsModal({
             </div>
             <div className="flex items-center gap-2 text-foreground font-bold">
               <span className="text-warm-roast font-bold leading-none">♨</span>
-              {order.preparation_method}
+              {optionLabel(PREPARATION_METHODS, order.preparation_method, t)}
             </div>
           </div>
         </div>
@@ -262,44 +256,44 @@ export function OrderDetailsModal({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('order_cost_coffee')}:</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{(order.cost_breakdown?.coffee ?? 0).toFixed(2)}
+                  {formatCurrency(order.cost_breakdown?.coffee ?? 0, settings)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('order_cost_bags')}:</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{(order.cost_breakdown?.bag ?? 0).toFixed(2)}
+                  {formatCurrency(order.cost_breakdown?.bag ?? 0, settings)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('order_cost_stickers')}:</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{(order.cost_breakdown?.sticker ?? 0).toFixed(2)}
+                  {formatCurrency(order.cost_breakdown?.sticker ?? 0, settings)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('order_cost_electricity')}:</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{(order.cost_breakdown?.electricity ?? 0).toFixed(2)}
+                  {formatCurrency(order.cost_breakdown?.electricity ?? 0, settings)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('order_cost_fuel')}:</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{(order.cost_breakdown?.fuel ?? 0).toFixed(2)}
+                  {formatCurrency(order.cost_breakdown?.fuel ?? 0, settings)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('order_cost_labor')}:</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{(order.cost_breakdown?.labor ?? order.cost_breakdown?.roasting_time ?? 0).toFixed(2)}
+                  {formatCurrency(order.cost_breakdown?.labor ?? order.cost_breakdown?.roasting_time ?? 0, settings)}
                 </span>
               </div>
               {order.cost_breakdown?.overhead != null && (
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">{t('order_cost_overhead')}:</span>
                   <span className="font-bold text-foreground">
-                    {settings?.currency_symbol || '$'}{Number(order.cost_breakdown.overhead).toFixed(2)}
+                    {formatCurrency(order.cost_breakdown.overhead, settings)}
                   </span>
                 </div>
               )}
@@ -307,7 +301,7 @@ export function OrderDetailsModal({
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">{t('order_cost_grinding')}:</span>
                   <span className="font-bold text-foreground">
-                    {settings?.currency_symbol || '$'}{Number(order.cost_breakdown.grinding).toFixed(2)}
+                    {formatCurrency(order.cost_breakdown.grinding, settings)}
                   </span>
                 </div>
               )}
@@ -317,7 +311,7 @@ export function OrderDetailsModal({
               <div className="flex flex-col">
                 <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">{t('order_cost')}</span>
                 <span className="font-bold text-foreground">
-                  {settings?.currency_symbol || '$'}{Number(order.total_cost).toFixed(2)}
+                  {formatCurrency(order.total_cost, settings)}
                 </span>
               </div>
               
@@ -330,7 +324,7 @@ export function OrderDetailsModal({
                     <div className="flex flex-col items-end">
                       <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">{t('order_profit')}</span>
                       <span className={`font-bold ${isPositive ? 'text-emerald-600' : 'text-red-600'}`}>
-                        {isPositive ? '+' : ''}{settings?.currency_symbol || '$'}{profit.toFixed(2)}
+                        {isPositive ? '+' : ''}{formatCurrency(profit, settings)}
                       </span>
                     </div>
                     <div className="flex flex-col items-end">
@@ -350,7 +344,7 @@ export function OrderDetailsModal({
         {order.origin_notes && (
           <div>
             <div className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">
-              {t('order_form_origin_notes').replace(' (Farmer Recognition)', '')}
+              {t('order_form_origin_notes')}
             </div>
             <div className="bg-card p-3 rounded-lg border border-border text-sm text-foreground italic">
               &quot;{order.origin_notes}&quot;
@@ -378,7 +372,9 @@ export function OrderDetailsModal({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-4 border-t border-border">
+      </div>
+
+      <div className="flex shrink-0 justify-end gap-2 border-t border-border p-4 max-sm:[&>button]:min-h-11">
           <Button
             variant="ghost"
             onClick={handleDelete}
@@ -398,7 +394,6 @@ export function OrderDetailsModal({
             <Edit className="h-4 w-4" />
             {t('order_form_edit')}
           </Button>
-        </div>
       </div>
 
       <GenericModal

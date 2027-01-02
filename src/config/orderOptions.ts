@@ -26,3 +26,12 @@ export const ROAST_LEVELS: OrderOption[] = [
   { value: "Medium-Dark", labelKey: "roast_medium_dark" },
   { value: "Dark", labelKey: "roast_dark" },
 ]
+
+/** The translated name of a stored value; older orders have values no longer offered. */
+export function optionLabel(options: OrderOption[], value: string, t: (key: DictionaryKey) => string): string {
+  const option = options.find((o) => o.value === value)
+  return option ? t(option.labelKey) : value
+}
+
+/** Bag sizes one tap away on the order form, in grams. */
+export const BAG_SIZES = [250, 500, 1000]
