@@ -6,6 +6,7 @@ import { authActionClient } from '@/lib/safe-action'
 import { callRoastApp, isPickingEnabled, roastAppKey, RoastAppError } from '@/lib/roastApp'
 import { buildSalidas, partBags, pickedBags, pickedParts } from '@/utils/picking'
 import { deliveryIdOf } from '@/utils/deliveries'
+import { colorParams, stickerColorSchema } from '@/utils/stickerColor'
 import type { OrderPicking } from '@/types/roastApp'
 
 // Errors thrown here are dictionary keys, or the roasting app's own message.
@@ -150,11 +151,12 @@ export const undoPick = authActionClient
 
 /**
  * Send the picked bags' stickers to the roastery's printer: one per bag, or a
- * single one for a part. Never retried: a repeat prints them again.
+ * single one for a part. `colors` is what was written by hand, by part, and
+ * printing saves it. Never retried: a repeat prints them again.
  */
 export const printStickers = authActionClient
-  .schema(z.object({ id: z.string().uuid(), pedidoId: z.string(), partId: z.number().int().optional(), shape: z.enum(['vertical', 'horizontal']) }))
-  .action(async ({ parsedInput: { id, pedidoId, partId, shape }, ctx: { user, supabase } }) => {
+  .schema(z.object({ id: z.string().uuid(), pedidoId: z.string(), partId: z.number().int().optional(), shape: z.enum(['vertical', 'horizontal']), colors: z.record(z.string(), stickerColorSchema).optional() }))
+  .action(async ({ parsedInput: { id, pedidoId, partId, shape, colors }, ctx: { user, supabase } }) => {
 
   const key = roastAppKey(user.id)
   if (!key || !isPickingEnabled(user.id)) throw new Error('pick_off')
@@ -173,7 +175,7 @@ export const printStickers = authActionClient
   const stickers = picking.salidas
     // A part without bags only topped up another one's.
     .filter((s) => (partId ? s.id === partId : s.bolsas))
-    .map((s) => ({ salida_id: s.id, copias: partId ? 1 : s.bolsas, tipo: 'cafe', sentido: shape }))
+    .map((s) => ({ salida_id: s.id, copias: partId ? 1 : s.bolsas, tipo: 'cafe', sentido: shape, ...colorParams(colors?.[s.id] ?? {}) }))
 
   try {
     await callRoastApp(key, `/salidas/${pedidoId}/imprimir`, { stickers })

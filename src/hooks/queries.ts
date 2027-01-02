@@ -1,6 +1,7 @@
 'use client'
 
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import type { PrintedColor, StickerColor } from '@/utils/stickerColor'
 import { unwrap } from '@/lib/action-result'
 import type {
   OrderWithCustomer,
@@ -94,6 +95,7 @@ export const queryKeys = {
   roastAppStock: ['roast_app_stock'] as const,
   stickerPrinter: ['sticker_printer'] as const,
   samples: ['samples'] as const,
+  stickerColors: (pedidoId: string) => ['sticker-colors', pedidoId] as const,
   settings: ['settings'] as const,
   bagTypes: ['bag_types'] as const,
   greenCoffeeLots: (inventoryId: string) => ['green_coffee_lots', inventoryId] as const,
@@ -377,9 +379,18 @@ export const usePackOrders = () =>
 
 export const useUndoPick = () => usePickingMutation((input: { id: string; pedidoId: string }) => undoPick(input))
 
+/** The roast level and Agtron each sticker of a packing will say, by part id. */
+export const useStickerColorsOf = (pedidoId: string) =>
+  useQuery({
+    queryKey: queryKeys.stickerColors(pedidoId),
+    queryFn: () => fetchJson<Record<string, PrintedColor>>(`/api/roast-app/sticker/colors?pedido=${pedidoId}`),
+  })
+
 export function usePrintStickers() {
+  const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { id: string; pedidoId: string; partId?: number; shape: 'vertical' | 'horizontal' }) => {
+    onSuccess: (_, { pedidoId }) => qc.invalidateQueries({ queryKey: queryKeys.stickerColors(pedidoId) }),
+    mutationFn: async (input: { id: string; pedidoId: string; partId?: number; shape: 'vertical' | 'horizontal'; colors?: Record<string, StickerColor> }) => {
       const res = await printStickers(input)
       if (res?.serverError) throw new Error(res.serverError)
       if (res?.validationErrors) throw new Error("Validation Error")

@@ -187,6 +187,12 @@ describe('printStickers', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 1, tipo: 'cafe', sentido: 'vertical' }] })
   })
 
+  it('sends only what was written by hand', async () => {
+    fetchMock.mockImplementation(async () => Response.json({}))
+    await printStickers({ id: ID, pedidoId: PART, shape: 'vertical', colors: { 5: { agtron: 61.5 } } })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).stickers).toEqual([{ salida_id: 5, copias: 4, tipo: 'cafe', sentido: 'vertical', agtron: 61.5 }])
+  })
+
   it('asks once and does not invite to retry when there is no answer', async () => {
     fetchMock.mockRejectedValue(new Error('timeout'))
     expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('print_no_answer')
