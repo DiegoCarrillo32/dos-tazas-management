@@ -35,6 +35,8 @@ export const pickOrder = authActionClient
     .single()
   if (error || !order) throw new Error('order_update_failed')
   if (order.picking) throw new Error('pick_already')
+  // Packed without picking: its coffee left before the containers were counted.
+  if (order.fulfillment_status !== 'pending') throw new Error('pick_already_packed')
 
   const customer = Array.isArray(order.customers) ? order.customers[0] : order.customers
   const pedido = { pedido_id: id, para: customer?.full_name ?? '', salidas: buildSalidas(order, parts) }
@@ -57,10 +59,7 @@ export const pickOrder = authActionClient
   // If this fails, picking again with the same data doesn't deduct twice.
   const { error: saveError } = await supabase
     .from('orders')
-    .update({
-      picking,
-      ...(order.fulfillment_status === 'pending' ? { fulfillment_status: 'roasted' } : {}),
-    })
+    .update({ picking, fulfillment_status: 'roasted' })
     .eq('id', id)
   if (saveError) {
     console.error('Error saving the picking:', saveError)
@@ -71,7 +70,7 @@ export const pickOrder = authActionClient
   return { recovered }
 })
 
-/** Put the coffee back in its containers. A delivered order goes back to roasted. */
+/** Put the coffee back in its containers. The order goes back to pending. */
 export const undoPick = authActionClient
   .schema(z.object({ id: z.string().uuid() }))
   .action(async ({ parsedInput: { id }, ctx: { user, supabase } }) => {
@@ -81,7 +80,7 @@ export const undoPick = authActionClient
 
   const { data: order, error } = await supabase
     .from('orders')
-    .select('fulfillment_status')
+    .select('id')
     .eq('id', id)
     .eq('user_id', user.id)
     .single()
@@ -92,10 +91,7 @@ export const undoPick = authActionClient
 
   const { error: saveError } = await supabase
     .from('orders')
-    .update({
-      picking: null,
-      ...(order.fulfillment_status === 'delivered' ? { fulfillment_status: 'roasted' } : {}),
-    })
+    .update({ picking: null, fulfillment_status: 'pending' })
     .eq('id', id)
   if (saveError) {
     console.error('Error clearing the picking:', saveError)

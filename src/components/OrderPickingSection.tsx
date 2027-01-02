@@ -84,6 +84,8 @@ export function OrderPickingSection({ order, onPick, onDone }: {
     )
   }
 
+  if (order.fulfillment_status !== 'pending') return null
+
   return (
     <Button
       onClick={onPick}

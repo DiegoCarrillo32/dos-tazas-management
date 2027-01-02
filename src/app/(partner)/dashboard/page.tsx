@@ -72,7 +72,7 @@ export default function PartnerDashboard() {
       id: 'status',
       header: t('common_status'),
       cell: (o) => (
-        <StatusBadge tone={fulfillmentTone(o.fulfillment_status)}>{o.fulfillment_status}</StatusBadge>
+        <StatusBadge tone={fulfillmentTone(o.fulfillment_status)}>{t(`orders_${o.fulfillment_status}`)}</StatusBadge>
       ),
     },
   ]

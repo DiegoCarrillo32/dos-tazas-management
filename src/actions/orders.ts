@@ -151,11 +151,17 @@ export const updateFulfillmentStatus = authActionClient
   .schema(z.object({ id: orderId, status: z.enum(['pending', 'roasted', 'delivered']) }))
   .action(async ({ parsedInput: { id: orderId, status }, ctx: { user, supabase } }) => {
 
-  // Coffee leaves the inventory when the order is picked, so an order that was
-  // never picked can't be delivered.
-  if (status === 'delivered' && isPickingEnabled(user.id)) {
-    const { data: order } = await supabase.from('orders').select('picking').eq('id', orderId).single()
-    if (!order?.picking) throw new Error('pick_before_delivery')
+  // 'roasted' means packed. Packing takes the coffee out of its container, so
+  // a pending order only moves on by picking it, and only goes back by undoing
+  // that. Orders packed before picking existed carry on without it.
+  if (isPickingEnabled(user.id)) {
+    const { data: order } = await supabase
+      .from('orders')
+      .select('picking, fulfillment_status')
+      .eq('id', orderId)
+      .single()
+    if (status === 'pending' && order?.picking) throw new Error('pick_undo_before_pending')
+    if (status !== 'pending' && order?.fulfillment_status === 'pending') throw new Error('pick_before_packing')
   }
 
   const { data, error } = await supabase
