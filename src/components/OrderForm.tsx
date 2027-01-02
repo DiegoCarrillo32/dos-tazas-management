@@ -22,14 +22,15 @@ import { cn } from "@/lib/utils";
 import { CustomerForm } from "@/components/CustomerForm";
 import { FormCard } from "@/components/ui/form-card";
 import { GenericModal } from "@/components/ui/GenericModal";
-import type { CustomerRecord, OrderInsertParams, InventoryRecord, UserSettingsRecord } from "@/types";
+import type { CustomerRecord, FulfillmentStatus, OrderInsertParams, InventoryRecord, UserSettingsRecord } from "@/types";
 import { useTranslation } from "@/i18n/LanguageProvider";
-import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders } from '@/hooks/queries';
+import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders, useRoastAppStock } from '@/hooks/queries';
 import { errorText, type DictionaryKey } from "@/i18n/dictionaries";
 import { toast } from "sonner";
-import { formatBags, formatCurrency, formatWeight, normalizeText } from "@/lib/format";
+import { formatBags, formatCurrency, formatKg, formatWeight, normalizeText } from "@/lib/format";
 import { BAG_SIZES, optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
 import { roastLossPercentage as calculateRoastLossPercentage } from "@/utils/calculations";
+import { containersFor } from "@/utils/picking";
 import { distinctOrders, type RepeatableOrder } from "@/utils/repeatOrders";
 
 
@@ -40,7 +41,7 @@ interface OrderFormProps {
   customers: CustomerRecord[];
   inventoryItems?: InventoryRecord[];
   settings?: UserSettingsRecord;
-  initialData?: OrderInsertParams & { id?: string };
+  initialData?: OrderInsertParams & { id?: string; fulfillment_status?: FulfillmentStatus };
   onSuccess?: () => void;
   onCancel?: () => void;
   isB2B?: boolean;
@@ -145,6 +146,26 @@ export function OrderForm({
     setValue('amount_grams', Number(size) * (Number(count) || 1), { shouldValidate: isSubmitted });
   };
 
+  // --- Roasted coffee -------------------------------------------------------
+  // Orders are packed from the roasting app's containers, so that is the
+  // balance to show. Accounts without that app keep their green stock. Running
+  // short only warns: the coffee can still be roasted before packing.
+  const { data: roastApp, isError: roastAppFailed } = useRoastAppStock();
+  const roastedGrams = (inventoryId: string) =>
+    roastApp?.enabled
+      ? containersFor(inventoryId, roastApp.containers, roastApp.lotCoffees).reduce((sum, c) => sum + c.gramos, 0)
+      : null;
+  const coffeeLabel = (item: InventoryRecord) => {
+    if (!roastApp) return item.item_name;
+    const roasted = roastedGrams(item.id);
+    return roasted === null
+      ? `${item.item_name} — ${(item.stock_grams / 1000).toFixed(2)} ${t('order_form_raw_stock')}`
+      : `${item.item_name} — ${t('order_form_roasted_stock').replace('{kg}', formatKg(roasted))}`;
+  };
+  const isUnpacked = (initialData?.fulfillment_status ?? 'pending') === 'pending';
+  const selectedRoasted = selectedInventoryId ? roastedGrams(selectedInventoryId) : null;
+  const isShort = isUnpacked && selectedRoasted !== null && Number(watchedAmountGrams) > selectedRoasted;
+
   // --- Repeat an earlier order ----------------------------------------------
   const { data: customerOrders } = useCustomerOrders(isB2B || initialData?.id ? '' : watch('customer_id'));
   const repeatable = distinctOrders(customerOrders ?? []);
@@ -199,7 +220,7 @@ export function OrderForm({
 
     const onMutationSuccess = (result?: { stock_went_negative?: boolean }) => {
       toast.success(initialData?.id ? t('of_order_updated') : t('of_order_created'));
-      if (result?.stock_went_negative) toast.warning(t('order_stock_negative'));
+      if (result?.stock_went_negative && !roastApp?.enabled) toast.warning(t('order_stock_negative'));
       if (onSuccess) onSuccess();
       if (!onSuccess && !initialData) {
         reset();
@@ -403,7 +424,7 @@ export function OrderForm({
                   <SelectItem value="none">{t('order_form_none_manual')}</SelectItem>
                   {inventoryItems.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
-                      {item.item_name} — {(item.stock_grams / 1000).toFixed(2)} {t('order_form_raw_stock')}
+                      {coffeeLabel(item)}
                     </SelectItem>
                   ))}
                   {initialData?.inventory_id && !inventoryItems.find(i => i.id === initialData.inventory_id) && (
@@ -418,7 +439,17 @@ export function OrderForm({
           />
           {!coffeeIsFixed && (
             <p className="text-xs text-expresso/60">
-              {t('order_form_deduct_info').replace('{loss}', roastLossPercentage.toFixed(1))}
+              {roastApp?.enabled
+                ? t('order_form_roasted_info')
+                : t('order_form_deduct_info').replace('{loss}', roastLossPercentage.toFixed(1))}
+            </p>
+          )}
+          {roastAppFailed && !roastApp && (
+            <p className="text-xs text-expresso/60">{t('order_form_roasted_unknown')}</p>
+          )}
+          {isShort && (
+            <p className="text-sm font-bold text-coffee-fruit">
+              {t('order_form_roasted_short').replace('{kg}', formatKg(selectedRoasted))}
             </p>
           )}
           {coffeeIsFixed && (
