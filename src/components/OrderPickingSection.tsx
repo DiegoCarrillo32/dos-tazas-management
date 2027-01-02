@@ -100,7 +100,7 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
 }
 
 /** Print the picked bags' stickers: all of them, or one that came out wrong. */
-function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking: OrderPicking }) {
+export function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking: OrderPicking }) {
   const { t } = useTranslation()
   const { data: printer } = useStickerPrinter()
   const { isPending, print } = useStickerPrint()

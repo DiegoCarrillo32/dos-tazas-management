@@ -63,6 +63,13 @@ export function buildSalidas(order: PickableOrder, parts: PickPart[], bagsLeft =
     }))
 }
 
+/** The coffee a container holds, when all of it is known to be the same one of ours. */
+export function containerCoffee(c: RoastAppContainer, lotCoffees: Record<string, string>): string | null {
+  if (c.de_cliente || c.sin_identificar || c.lotes.length === 0) return null
+  const coffee = lotCoffees[c.lotes[0].codigo]
+  return coffee && c.lotes.every((l) => lotCoffees[l.codigo] === coffee) ? coffee : null
+}
+
 /** Containers holding only this coffee, the one to use up first on top. */
 export function containersFor(
   inventoryId: string | null,
@@ -70,10 +77,7 @@ export function containersFor(
   lotCoffees: Record<string, string>
 ): RoastAppContainer[] {
   return containers
-    .filter((c) =>
-      !c.de_cliente && !c.sin_identificar && c.gramos > 0 && c.lotes.length > 0 &&
-      c.lotes.every((l) => lotCoffees[l.codigo] && lotCoffees[l.codigo] === inventoryId)
-    )
+    .filter((c) => c.gramos > 0 && inventoryId !== null && containerCoffee(c, lotCoffees) === inventoryId)
     .sort((a, b) => Number(b.primero) - Number(a.primero))
 }
 

@@ -41,8 +41,10 @@ interface OrderFormProps {
   customers: CustomerRecord[];
   inventoryItems?: InventoryRecord[];
   settings?: UserSettingsRecord;
+  /** The order to edit or, without an id, what a new one starts with. */
   initialData?: OrderInsertParams & { id?: string; fulfillment_status?: FulfillmentStatus };
-  onSuccess?: () => void;
+  /** A new order brings its id. */
+  onSuccess?: (id?: string) => void;
   onCancel?: () => void;
   isB2B?: boolean;
   /** Any line of the order this coffee belongs to, which already says who the customer is. */
@@ -91,7 +93,7 @@ export function OrderForm({
           amount_grams: initialData.amount_grams,
           bag_count: initialData.bag_count || 1,
           bag_type_id: initialData.bag_type_id || undefined,
-          total_price: initialData.total_price || 0,
+          total_price: initialData.total_price || (initialData.id ? 0 : undefined),
           origin_notes: initialData.origin_notes || "",
           pos_reference: initialData.pos_reference || "",
           company_name: initialData.company_name || "",
@@ -235,7 +237,7 @@ export function OrderForm({
         setBagCount("1");
         return;
       }
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(result?.id);
       if (!onSuccess && !initialData) {
         reset();
       }
