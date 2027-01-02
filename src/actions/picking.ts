@@ -13,72 +13,94 @@ import type { OrderPicking } from '@/types/roastApp'
 const toPicking = ({ pedido_id, fecha, salidas }: OrderPicking): OrderPicking => ({ pedido_id, fecha, salidas })
 
 /**
- * Take a line's bags out of their containers: all of them, or the ones packed
- * now. Each time has its own id in the roasting app: the line's and a number.
+ * Take bags out of their containers for one or several lines, all or nothing.
+ * Each time has its own id in the roasting app, chosen by the screen, so that
+ * repeating a request whose answer was lost doesn't deduct twice.
  */
-export const pickOrder = authActionClient
+export const packOrders = authActionClient
   .schema(z.object({
-    id: z.string().uuid(),
-    parts: z.array(z.object({
-      container: z.string().min(1),
-      bags: z.number().int().min(0),
-      grams: z.number().positive().nullable(),
-    })).min(1),
+    orders: z.array(z.object({
+      id: z.string().uuid(),
+      pedidoId: z.string(),
+      parts: z.array(z.object({
+        container: z.string().min(1),
+        bags: z.number().int().min(0),
+        grams: z.number().positive().nullable(),
+      })).min(1),
+    })).min(1).max(30),
   }))
-  .action(async ({ parsedInput: { id, parts }, ctx: { user, supabase } }) => {
+  .action(async ({ parsedInput: { orders }, ctx: { user, supabase } }) => {
 
   const key = roastAppKey(user.id)
   if (!key || !isPickingEnabled(user.id)) throw new Error('pick_off')
 
-  const { data: order, error } = await supabase
+  const { data: rows, error } = await supabase
     .from('orders')
     .select('id, amount_grams, bag_count, preparation_method, fulfillment_status, picking, customers (full_name)')
-    .eq('id', id)
+    .in('id', orders.map((o) => o.id))
     .eq('user_id', user.id)
     .is('deleted_at', null)
-    .single()
-  if (error || !order) throw new Error('order_update_failed')
-  // All packed, or packed before the containers were counted.
-  if (order.fulfillment_status !== 'pending') throw new Error('pick_already')
-  const packed = pickedParts(order)
-  const bagsLeft = (order.bag_count || 1) - pickedBags(order)
+  if (error || !rows) throw new Error('order_update_failed')
 
-  const customer = Array.isArray(order.customers) ? order.customers[0] : order.customers
-  let number = 1
-  while (packed.some((p) => p.pedido_id === `${id}-${number}`)) number++
-  const pedidoId = `${id}-${number}`
-  const pedido = { pedido_id: pedidoId, para: customer?.full_name ?? '', salidas: buildSalidas(order, parts, bagsLeft) }
+  const lines = orders.map(({ id, pedidoId, parts }) => {
+    const order = rows.find((r) => r.id === id)
+    if (!order || !/^-\d+$/.test(pedidoId.replace(id, ''))) throw new Error('order_update_failed')
+    const packed = pickedParts(order)
+    const others = packed.filter((p) => p.pedido_id !== pedidoId)
+    // All packed, or packed before the containers were counted. Unless this
+    // very request is what packed it, and its answer got lost.
+    if (order.fulfillment_status !== 'pending' && others.length === packed.length) throw new Error('pick_already')
 
-  let part: OrderPicking
+    const bagsLeft = (order.bag_count || 1) - others.reduce((sum, p) => sum + partBags(p), 0)
+    const customer = Array.isArray(order.customers) ? order.customers[0] : order.customers
+    return {
+      id,
+      others,
+      bagsLeft,
+      pedido: { pedido_id: pedidoId, para: customer?.full_name ?? '', salidas: buildSalidas(order, parts, bagsLeft) },
+    }
+  })
+
+  let packed: OrderPicking[]
   let recovered = false
   try {
-    const { pedidos } = await callRoastApp<{ pedidos: OrderPicking[] }>(key, '/salidas', { pedidos: [pedido] })
-    part = toPicking(pedidos[0])
+    packed = (await callRoastApp<{ pedidos: OrderPicking[] }>(key, '/salidas', { pedidos: lines.map((l) => l.pedido) })).pedidos
   } catch (err) {
-    // 409 is either "not enough coffee" or "already picked with other data":
+    // 409 is either "not enough coffee" or "already packed with other data":
     // the latter means an earlier answer never reached us, so keep that one.
     if (!(err instanceof RoastAppError) || err.status !== 409) throw err
-    const existing = await callRoastApp<OrderPicking & { anulada?: boolean }>(key, `/salidas/${pedidoId}`).catch(() => null)
-    if (!existing?.salidas?.length || existing.anulada) throw err
-    part = toPicking({ ...existing, pedido_id: pedidoId })
+    const existing = await Promise.all(lines.map(({ pedido: { pedido_id } }) =>
+      callRoastApp<OrderPicking & { anulada?: boolean }>(key, `/salidas/${pedido_id}`)
+        .then((found) => ({ ...found, pedido_id }))
+        .catch(() => null)
+    ))
+    packed = existing.filter((p) => p !== null && !p.anulada && p.salidas?.length > 0) as OrderPicking[]
+    if (packed.length === 0) throw err
     recovered = true
   }
 
-  // If this fails, picking again with the same data doesn't deduct twice.
-  const { error: saveError } = await supabase
-    .from('orders')
-    .update({
-      picking: [...packed, part],
-      fulfillment_status: partBags(part) >= bagsLeft ? 'roasted' : 'pending',
-    })
-    .eq('id', id)
+  // If this fails, packing again with the same data doesn't deduct twice.
+  const done = lines.flatMap((line) => {
+    const part = packed.find((p) => p.pedido_id === line.pedido.pedido_id)
+    return part ? [{ ...line, part: toPicking(part) }] : []
+  })
+  const saved = await Promise.all(done.map(({ id, others, bagsLeft, part }) =>
+    supabase
+      .from('orders')
+      .update({
+        picking: [...others, part],
+        fulfillment_status: partBags(part) >= bagsLeft ? 'roasted' : 'pending',
+      })
+      .eq('id', id)
+  ))
+  const saveError = saved.find((r) => r.error)?.error
   if (saveError) {
     console.error('Error saving the picking:', saveError)
     throw new Error('pick_not_saved')
   }
 
   revalidatePath('/', 'layout')
-  return { recovered, pedidoId }
+  return { recovered, packed: done.map(({ id, part }) => ({ id, part })) }
 })
 
 /** Put what was packed one time back in its containers. The order goes back to pending. */

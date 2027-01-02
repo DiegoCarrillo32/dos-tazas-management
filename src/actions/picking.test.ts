@@ -37,7 +37,7 @@ vi.mock('@/utils/supabase/server', () => ({
   }),
 }))
 
-import { pickOrder, printStickers, undoPick } from './picking'
+import { packOrders, printStickers, undoPick } from './picking'
 import { deleteOrder, updateFulfillmentStatus, updateOrder } from './orders'
 
 const fetchMock = vi.fn()
@@ -68,10 +68,10 @@ afterEach(() => {
   fetchMock.mockReset()
 })
 
-describe('pickOrder', () => {
+describe('packOrders', () => {
   it('deducts in the roasting app and saves what came out', async () => {
-    const res = await pickOrder({ id: ID, parts })
-    expect(res?.data).toEqual({ recovered: false, pedidoId: PART })
+    const res = await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }] })
+    expect(res?.data).toEqual({ recovered: false, packed: [{ id: ID, part: picking }] })
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       pedidos: [{
         pedido_id: PART,
@@ -85,13 +85,13 @@ describe('pickOrder', () => {
   it('packs part of the bags and the order stays pending, then the rest', async () => {
     const first = { ...picking, salidas: [{ ...picking.salidas[0], bolsas: 3, gramos: 750 }] }
     fetchMock.mockImplementation(async () => Response.json({ pedidos: [first] }))
-    await pickOrder({ id: ID, parts: [{ container: 'E-01', bags: 3, grams: null }] })
+    await packOrders({ orders: [{ id: ID, pedidoId: PART, parts: [{ container: 'E-01', bags: 3, grams: null }] }] })
     expect(updates[0]).toEqual({ picking: [first], fulfillment_status: 'pending' })
 
     order.picking = [first]
     const last = { ...picking, pedido_id: `${ID}-2`, salidas: [{ ...picking.salidas[0], bolsas: 1, gramos: 250 }] }
     fetchMock.mockImplementation(async () => Response.json({ pedidos: [last] }))
-    await pickOrder({ id: ID, parts: [{ container: 'E-01', bags: 1, grams: null }] })
+    await packOrders({ orders: [{ id: ID, pedidoId: `${ID}-2`, parts: [{ container: 'E-01', bags: 1, grams: null }] }] })
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).pedidos[0].pedido_id).toBe(`${ID}-2`)
     expect(updates[1]).toEqual({ picking: [first, last], fulfillment_status: 'roasted' })
   })
@@ -100,7 +100,7 @@ describe('pickOrder', () => {
     fetchMock.mockImplementation(async (url: string) => url.endsWith('/salidas')
       ? Response.json({ detail: 'No alcanza: quedan 300 g.' }, { status: 409 })
       : Response.json({ detail: 'x' }, { status: 404 }))
-    expect((await pickOrder({ id: ID, parts }))?.serverError).toBe('No alcanza: quedan 300 g.')
+    expect((await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }] }))?.serverError).toBe('No alcanza: quedan 300 g.')
     expect(updates).toEqual([])
   })
 
@@ -108,23 +108,41 @@ describe('pickOrder', () => {
     fetchMock.mockImplementation(async (url: string) => url.endsWith('/salidas')
       ? Response.json({ detail: 'Ya se alistó con otros datos.' }, { status: 409 })
       : Response.json(answer))
-    expect((await pickOrder({ id: ID, parts }))?.data).toEqual({ recovered: true, pedidoId: PART })
+    expect((await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }] }))?.data).toEqual({ recovered: true, packed: [{ id: ID, part: picking }] })
     expect(updates[0].picking).toEqual([picking])
+  })
+
+  it('does not pack again when the answer was lost after saving', async () => {
+    order = { ...order, picking: [picking], fulfillment_status: 'roasted' }
+    await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }] })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).pedidos[0].pedido_id).toBe(PART)
+    expect(updates).toEqual([{ picking: [picking], fulfillment_status: 'roasted' }])
+  })
+
+  it('packs several orders in a single call', async () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222'
+    siblings = [{ ...order, id: OTHER, customers: { full_name: 'Luis' } }]
+    const second = { ...picking, pedido_id: `${OTHER}-1` }
+    fetchMock.mockImplementation(async () => Response.json({ pedidos: [answer, second] }))
+    const res = await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }, { id: OTHER, pedidoId: `${OTHER}-1`, parts }] })
+    expect(res?.data?.packed).toEqual([{ id: ID, part: picking }, { id: OTHER, part: second }])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).pedidos.map((p: { para: string }) => p.para)).toEqual(['Marta', 'Luis'])
   })
 
   it('says it is safe to retry when the roasting app does not answer', async () => {
     fetchMock.mockRejectedValue(new Error('timeout'))
-    expect((await pickOrder({ id: ID, parts }))?.serverError).toBe('pick_no_answer')
+    expect((await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }] }))?.serverError).toBe('pick_no_answer')
   })
 
   it.each([
     ['it is switched off', () => vi.stubEnv('VENTAS_ALISTAR', ''), 'pick_off'],
     ['the account is another', () => vi.stubEnv('VENTAS_USER_ID', 'other'), 'pick_off'],
     ['it was already packed', () => { order.fulfillment_status = 'roasted' }, 'pick_already'],
-    ['there are more bags than are left', () => { order.picking = [picking] }, 'pick_bags_mismatch'],
+    ['there are more bags than are left', () => { order.picking = [{ ...picking, pedido_id: `${ID}-2` }] }, 'pick_bags_mismatch'],
   ])('does not call the roasting app when %s', async (_, arrange, message) => {
     arrange()
-    expect((await pickOrder({ id: ID, parts }))?.serverError).toBe(message)
+    expect((await packOrders({ orders: [{ id: ID, pedidoId: PART, parts }] }))?.serverError).toBe(message)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

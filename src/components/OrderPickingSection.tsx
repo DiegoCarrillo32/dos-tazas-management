@@ -9,11 +9,11 @@ import { Label } from '@/components/ui/label'
 import { GenericModal } from '@/components/ui/GenericModal'
 import { FormCard } from '@/components/ui/form-card'
 import { LoadError } from '@/components/LoadError'
-import { usePickOrder, usePrintStickers, useRoastAppStock, useStickerPrinter, useUndoPick } from '@/hooks/queries'
+import { usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter, useUndoPick } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { errorText } from '@/i18n/dictionaries'
 import { formatKg, formatRoastDates } from '@/lib/format'
-import { bagGrams, containersFor, partBags, pickedBags, pickedParts, suggestBags } from '@/utils/picking'
+import { bagGrams, containersFor, nextPedidoId, partBags, pickedBags, pickedParts, suggestBags } from '@/utils/picking'
 import type { OrderWithCustomer } from '@/types'
 import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
 
@@ -192,9 +192,11 @@ export function PickOrderForm(props: PickOrderFormProps) {
 
 function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFormProps & { containers: RoastAppContainer[] }) {
   const { t } = useTranslation()
-  const pick = usePickOrder()
+  const pick = usePackOrders()
   const { print } = useStickerPrint()
-  const bagCount = (order.bag_count || 1) - pickedBags(order)
+  // Fixed on opening, so that trying again never packs a second time.
+  const [pedidoId] = useState(() => nextPedidoId(order))
+  const [bagCount] = useState(() => (order.bag_count || 1) - pickedBags(order))
   const [rows, setRows] = useState<Record<string, { bags: string; grams: string }>>(() => {
     const bags = suggestBags(containers, bagCount, bagGrams(order))
     return Object.fromEntries(containers.map((c, i) => [c.codigo, { bags: String(bags[i] || ''), grams: '' }]))
@@ -211,9 +213,8 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
     setRows((prev) => ({ ...prev, [code]: { ...prev[code], [field]: value } }))
 
   const submit = () =>
-    pick.mutate({ id: order.id, parts: parts.filter((p) => p.bags > 0 || p.grams) }, {
+    pick.mutate({ orders: [{ id: order.id, pedidoId, parts: parts.filter((p) => p.bags > 0 || p.grams) }] }, {
       onSuccess: (result) => {
-        const pedidoId = result?.pedidoId ?? ''
         const action = { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId }) } }
         if (result?.recovered) toast.warning(t('pick_recovered'), { action })
         else toast.success(t(assigned < bagCount ? 'pick_success_part' : 'pick_success'), { action })

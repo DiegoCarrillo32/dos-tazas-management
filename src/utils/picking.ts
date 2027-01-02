@@ -39,6 +39,14 @@ export const partBags = (part: OrderPicking) => part.salidas.reduce((sum, s) => 
 export const pickedBags = (order: Pick<OrderRecord, 'id' | 'picking'>) =>
   pickedParts(order).reduce((sum, part) => sum + partBags(part), 0)
 
+/** The id for the next time something of this line is packed. */
+export function nextPedidoId(order: Pick<OrderRecord, 'id' | 'picking'>): string {
+  const used = pickedParts(order).map((p) => p.pedido_id)
+  let number = 1
+  while (used.includes(`${order.id}-${number}`)) number++
+  return `${order.id}-${number}`
+}
+
 /** `salidas` for the roasting app. Throws a dictionary key when the parts don't fit the order. */
 export function buildSalidas(order: PickableOrder, parts: PickPart[], bagsLeft = order.bag_count || 1) {
   const molienda = GRINDS[order.preparation_method]
