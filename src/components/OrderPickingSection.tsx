@@ -9,12 +9,14 @@ import { Label } from '@/components/ui/label'
 import { GenericModal } from '@/components/ui/GenericModal'
 import { FormCard } from '@/components/ui/form-card'
 import { StickerPreview, useRoll } from '@/components/StickerPreview'
+import { StickerColorFields, useStickerColors, type StickerColors } from '@/components/StickerColor'
 import { LoadError } from '@/components/LoadError'
-import { usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter, useUndoPick } from '@/hooks/queries'
+import { usePackOrders, usePrintStickers, useRoastAppStock, useStickerColorsOf, useStickerPrinter, useUndoPick } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { errorText } from '@/i18n/dictionaries'
 import { formatKg, formatRoastDates, formatWeight } from '@/lib/format'
 import { bagGrams, containersFor, nextPedidoId, partBags, pickedBags, pickedParts, suggestBags } from '@/utils/picking'
+import { readColor, type StickerColor } from '@/utils/stickerColor'
 import type { OrderWithCustomer } from '@/types'
 import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
 
@@ -49,6 +51,7 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
   const { t } = useTranslation()
   const undo = useUndoPick()
   const { shapeFor, setShape } = useStickerShapes()
+  const colors = useStickerColors()
   const grams = bagGrams(order)
   const [confirming, setConfirming] = useState(false)
 
@@ -74,7 +77,7 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
         </div>
       ))}
       {partBags(part) > 0 && <StickerShape grams={grams} value={shapeFor(grams)} onChange={(shape) => setShape(grams, shape)} />}
-      <StickerPrinting order={order} picking={part} shape={shapeFor(grams)} />
+      <StickerPrinting order={order} picking={part} shape={shapeFor(grams)} colors={colors} />
       <Button
         variant="outline"
         size="sm"
@@ -150,9 +153,15 @@ export function StickerShape({ grams, value, onChange }: { grams: number; value:
 }
 
 /** Print the picked bags' stickers: all of them, or one that came out wrong. */
-export function StickerPrinting({ order, picking, shape }: { order: OrderWithCustomer; picking: OrderPicking; shape: Shape }) {
+export function StickerPrinting({ order, picking, shape, colors }: {
+  order: OrderWithCustomer
+  picking: OrderPicking
+  shape: Shape
+  colors: StickerColors
+}) {
   const { t } = useTranslation()
   const { data: printer } = useStickerPrinter()
+  const { data: current } = useStickerColorsOf(picking.pedido_id)
   const { isPending, print } = useStickerPrint()
   const { withRoll, rollDialog } = useRoll()
   // A part without bags only topped up another one's.
@@ -162,11 +171,26 @@ export function StickerPrinting({ order, picking, shape }: { order: OrderWithCus
 
   return (
     <div className="space-y-3">
-      {parts.map((part) => <StickerPreview key={part.id} pedidoId={picking.pedido_id} partId={part.id} shape={shape} />)}
+      {parts.map((part) => (
+        <div key={part.id} className="space-y-3">
+          <StickerPreview
+            pedidoId={picking.pedido_id}
+            partId={part.id}
+            shape={shape}
+            color={readColor(colors.edits[part.envase] ?? {}) ?? undefined}
+          />
+          <StickerColorFields
+            container={part.envase}
+            current={current?.[part.id]}
+            edit={colors.edits[part.envase]}
+            onChange={(edit) => colors.setEdit(part.envase, edit)}
+          />
+        </div>
+      ))}
       <p className="text-xs text-expresso/60">{t('print_preview_qr')}</p>
       <Button
-        disabled={isPending}
-        onClick={() => withRoll('4x3', () => print({ id: order.id, pedidoId: picking.pedido_id, shape }))}
+        disabled={isPending || !colors.valid}
+        onClick={() => withRoll('4x3', () => print({ id: order.id, pedidoId: picking.pedido_id, shape, colors: colors.colorsFor(picking) }))}
         className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
       >
         <Printer className="h-5 w-5" />
@@ -180,8 +204,8 @@ export function StickerPrinting({ order, picking, shape }: { order: OrderWithCus
               key={part.id}
               variant="outline"
               size="sm"
-              disabled={isPending}
-              onClick={() => withRoll('4x3', () => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id, shape }))}
+              disabled={isPending || !colors.valid}
+              onClick={() => withRoll('4x3', () => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id, shape, colors: colors.colorsFor(picking) }))}
               className="gap-2 max-md:min-h-11"
             >
               <Printer className="h-4 w-4" />
@@ -199,7 +223,7 @@ export function StickerPrinting({ order, picking, shape }: { order: OrderWithCus
 function useStickerPrint() {
   const { t } = useTranslation()
   const { mutateAsync, isPending } = usePrintStickers()
-  const print = (input: { id: string; pedidoId: string; partId?: number; shape: Shape }) =>
+  const print = (input: { id: string; pedidoId: string; partId?: number; shape: Shape; colors?: Record<string, StickerColor> }) =>
     mutateAsync(input).then(
       () => toast.success(t('print_sent')),
       (err: Error) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed'))

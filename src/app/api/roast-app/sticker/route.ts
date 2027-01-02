@@ -1,9 +1,10 @@
 import { createClient } from '@/utils/supabase/server'
 import { NextResponse } from 'next/server'
 import * as z from 'zod'
+import { colorParams, stickerColorSchema } from '@/utils/stickerColor'
 import { requestRoastApp, roastAppKey, RoastAppError } from '@/lib/roastApp'
 
-const query = z.object({
+const query = stickerColorSchema.extend({
   pedido: z.string().regex(/^[\w-]{1,80}$/),
   part: z.string().regex(/^\d+$/),
   shape: z.enum(['vertical', 'horizontal', 'circulo']),
@@ -19,10 +20,12 @@ export async function GET(request: Request) {
 
   const parsed = query.safeParse(Object.fromEntries(new URL(request.url).searchParams))
   if (!parsed.success) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
-  const { pedido, part, shape } = parsed.data
+  const { pedido, part, shape, ...color } = parsed.data
+  const params = new URLSearchParams({ salida_id: part, tipo: 'cafe', sentido: shape })
+  for (const [name, value] of Object.entries(colorParams(color))) params.set(name, String(value))
 
   try {
-    const image = await requestRoastApp(key, `/salidas/${pedido}/etiqueta.png?salida_id=${part}&tipo=cafe&sentido=${shape}`)
+    const image = await requestRoastApp(key, `/salidas/${pedido}/etiqueta.png?${params}`)
     // Its QR changes once it has been printed, so it is never kept.
     return new NextResponse(image.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } })
   } catch (err) {

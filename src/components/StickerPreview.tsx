@@ -1,13 +1,14 @@
 'use client'
 
 import Image from 'next/image'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LoadError } from '@/components/LoadError'
 import { useConfirm } from '@/components/ui/GenericModal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useStickerPrinter } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { cn } from '@/lib/utils'
+import type { StickerColor } from '@/utils/stickerColor'
 import type { StickerRoll } from '@/types/roastApp'
 
 const SIZES = {
@@ -17,12 +18,25 @@ const SIZES = {
 }
 
 /** The sticker as the roasting app will print it. It only exists once the bag is packed. */
-export function StickerPreview({ pedidoId, partId, shape }: { pedidoId: string; partId: number; shape: keyof typeof SIZES }) {
+export function StickerPreview({ pedidoId, partId, shape, color = {} }: {
+  pedidoId: string
+  partId: number
+  shape: keyof typeof SIZES
+  /** Written by hand and not printed yet. */
+  color?: StickerColor
+}) {
   const { t } = useTranslation()
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<string | null>(null)
-  const src = `/api/roast-app/sticker?pedido=${pedidoId}&part=${partId}&shape=${shape}&attempt=${attempt}`
+  const written = new URLSearchParams(Object.entries(color).flatMap(([name, value]) => (value ? [[name, String(value)]] : []))).toString()
+  const [shown, setShown] = useState(written)
+  // Waits for the typing to stop: each change draws it again.
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(written), 500)
+    return () => clearTimeout(timer)
+  }, [written])
+  const src = `/api/roast-app/sticker?pedido=${pedidoId}&part=${partId}&shape=${shape}&attempt=${attempt}${shown && `&${shown}`}`
   const { className, ...size } = SIZES[shape]
 
   if (failed === src) return <LoadError onRetry={() => setAttempt(attempt + 1)} />
