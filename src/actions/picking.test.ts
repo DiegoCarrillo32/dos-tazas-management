@@ -17,6 +17,7 @@ const table = () => {
     or: () => q,
     in: () => q,
     update: (values: Order) => { update = values; return q },
+    insert: () => q,
     single: async () => finish(),
     then: (resolve: (v: unknown) => void) =>
       resolve(update ? finish() : { data: [order, ...siblings], error: null }),
@@ -29,16 +30,18 @@ const table = () => {
   }
   return q
 }
+const rpc = vi.hoisted(() => vi.fn())
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 vi.mock('@/utils/supabase/server', () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: 'owner' } }, error: null }) },
     from: table,
+    rpc,
   }),
 }))
 
 import { packOrders, printStickers, undoPick } from './picking'
-import { deleteOrder, updateFulfillmentStatus, updateOrder } from './orders'
+import { createOrder, deleteOrder, updateFulfillmentStatus, updateOrder } from './orders'
 
 const fetchMock = vi.fn()
 const PART = `${ID}-1`
@@ -66,6 +69,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   fetchMock.mockReset()
+  rpc.mockReset()
 })
 
 describe('packOrders', () => {
@@ -174,30 +178,30 @@ describe('undoPick', () => {
 describe('printStickers', () => {
   beforeEach(() => { order = { ...order, picking: [picking], fulfillment_status: 'roasted' } })
 
-  it('prints one per bag without a body, or a single one of a part', async () => {
+  it('prints one per bag, or a single one of a part, in the shape chosen', async () => {
     fetchMock.mockImplementation(async () => Response.json({}))
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.data).toEqual({ success: true })
-    await printStickers({ id: ID, pedidoId: PART, partId: 5 })
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.data).toEqual({ success: true })
+    await printStickers({ id: ID, pedidoId: PART, partId: 5, shape: 'vertical' })
     expect(fetchMock.mock.calls[0][0]).toMatch(`/salidas/${PART}/imprimir`)
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: undefined })
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 1 }] })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 4, tipo: 'cafe', sentido: 'vertical' }] })
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 1, tipo: 'cafe', sentido: 'vertical' }] })
   })
 
   it('asks once and does not invite to retry when there is no answer', async () => {
     fetchMock.mockRejectedValue(new Error('timeout'))
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.serverError).toBe('print_no_answer')
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('print_no_answer')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('shows why when the printer is off', async () => {
     fetchMock.mockResolvedValue(Response.json({ detail: 'La impresora está apagada.' }, { status: 409 }))
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.serverError).toBe('La impresora está apagada.')
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('La impresora está apagada.')
   })
 
   it("refuses orders that aren't picked and parts of another one", async () => {
-    expect((await printStickers({ id: ID, pedidoId: PART, partId: 99 }))?.serverError).toBe('print_not_picked')
+    expect((await printStickers({ id: ID, pedidoId: PART, partId: 99, shape: 'vertical' }))?.serverError).toBe('print_not_picked')
     order.picking = null
-    expect((await printStickers({ id: ID, pedidoId: PART }))?.serverError).toBe('print_not_picked')
+    expect((await printStickers({ id: ID, pedidoId: PART, shape: 'vertical' }))?.serverError).toBe('print_not_picked')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
@@ -235,5 +239,31 @@ describe('orders while picking is on', () => {
     expect((await deleteOrder({ id: ID }))?.serverError).toBe('pick_undo_before_delete')
     expect((await updateOrder({ id: ID, params: { bag_count: 2 } }))?.serverError).toBe('pick_undo_before_edit')
     expect((await updateOrder({ id: ID, params: { total_price: 9000 } }))?.serverError).toBeUndefined()
+  })
+})
+
+describe('green coffee', () => {
+  const edits = async () => {
+    rpc.mockResolvedValue({ data: 1000, error: null })
+    // The same row also stands in for the settings.
+    Object.assign(order, { green_input_per_roast_grams: 1000, roasted_output_per_roast_grams: 800 })
+    const params = { customer_id: 'c-1', inventory_id: 'inv-1', preparation_method: 'Drip', roast_level: 'Medium', bag_count: 1, amount_grams: 500, total_price: 5000 }
+    const results = [
+      await createOrder(params),
+      await updateOrder({ id: ID, params: { amount_grams: 500 } }),
+      await deleteOrder({ id: ID }),
+    ]
+    for (const res of results) expect(res?.serverError ?? res?.validationErrors).toBeUndefined()
+  }
+
+  it('is not moved by orders when the roasting app counts it', async () => {
+    await edits()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('is still moved by orders in the other accounts', async () => {
+    vi.stubEnv('VENTAS_USER_ID', 'someone-else')
+    await edits()
+    expect(rpc.mock.calls.map(([, args]) => args.p_delta)).toEqual([-625, 625, 1250])
   })
 })

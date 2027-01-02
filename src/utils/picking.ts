@@ -1,6 +1,9 @@
 import type { OrderRecord } from '@/types'
 import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
 
+/** Starts a sample's id in the roasting app, so that it isn't taken for an order's. */
+export const SAMPLE_PREFIX = 'muestra-'
+
 /** Our preparation methods, as the roasting app names the grinds. */
 const GRINDS: Record<string, string> = {
   'Whole Bean': 'grano',

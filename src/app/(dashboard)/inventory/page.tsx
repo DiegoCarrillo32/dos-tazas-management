@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useInventory, useSettings, useDeleteInventoryItem } from '@/hooks/queries'
+import { useInventory, useRoastAppStock, useSettings, useDeleteInventoryItem } from '@/hooks/queries'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,8 @@ import { Pagination } from '@/components/ui/pagination'
 import { ResponsiveList, type ResponsiveListColumn } from '@/components/ui/responsive-list'
 import type { InventoryRecord } from '@/types'
 import { roastLossPercentage } from '@/utils/calculations'
+import { greenStock } from '@/utils/greenStock'
+import { formatKg } from '@/lib/format'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/LoadError'
 
@@ -25,6 +27,7 @@ export default function InventoryPage() {
   const { t } = useTranslation()
   const { data: inventoryItems, isLoading: loadingInventory, isError, refetch } = useInventory()
   const { data: settings, isLoading: loadingSettings } = useSettings()
+  const { data: roastApp } = useRoastAppStock()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -68,15 +71,23 @@ export default function InventoryPage() {
 
   const isCoffeeItem = (i: InventoryRecord) => i.category === 'green_coffee'
   const isLowStock = (i: InventoryRecord) =>
-    isCoffeeItem(i) && i.stock_grams < (i.low_stock_threshold_kg ?? 5) * 1000
-  const roastedYieldOf = (i: InventoryRecord) =>
-    isCoffeeItem(i) ? Math.floor(i.stock_grams * lossRatio) : null
+    isCoffeeItem(i) && greenStock(i, roastApp).low
+  const roastedYieldOf = (i: InventoryRecord) => {
+    const grams = isCoffeeItem(i) ? greenStock(i, roastApp).grams : null
+    return grams === null ? null : Math.floor(grams * lossRatio)
+  }
+  const stockOf = (i: InventoryRecord) => {
+    if (!isCoffeeItem(i)) return `${i.stock_grams} units`
+    const { grams } = greenStock(i, roastApp)
+    return grams === null ? '—' : formatKg(grams)
+  }
   const categoryIconOf = (i: InventoryRecord) =>
     isCoffeeItem(i) ? Leaf : i.category === 'equipment' ? Wrench : ShoppingBag
 
   const rowActions = (item: InventoryRecord) => (
     <>
-      {isCoffeeItem(item) && (
+      {/* The roasting app keeps the lots of the accounts connected to it. */}
+      {isCoffeeItem(item) && roastApp?.enabled === false && (
         <GreenCoffeeLotsDialog inventoryId={item.id} inventoryName={item.item_name} />
       )}
       <FormModal
@@ -154,7 +165,7 @@ export default function InventoryPage() {
       cardLabel: t('inventory_col_raw'),
       cell: (i) => (
         <span className={isLowStock(i) ? 'font-bold text-red-500' : 'font-bold text-expresso'}>
-          {isCoffeeItem(i) ? `${(i.stock_grams / 1000).toFixed(2)} kg` : `${i.stock_grams} units`}
+          {stockOf(i)}
           {isLowStock(i) && (
             <span className="text-red-500 text-xs ml-1 font-normal">⚠ {t('inventory_low')}</span>
           )}

@@ -153,8 +153,8 @@ export const undoPick = authActionClient
  * single one for a part. Never retried: a repeat prints them again.
  */
 export const printStickers = authActionClient
-  .schema(z.object({ id: z.string().uuid(), pedidoId: z.string(), partId: z.number().int().optional() }))
-  .action(async ({ parsedInput: { id, pedidoId, partId }, ctx: { user, supabase } }) => {
+  .schema(z.object({ id: z.string().uuid(), pedidoId: z.string(), partId: z.number().int().optional(), shape: z.enum(['vertical', 'horizontal']) }))
+  .action(async ({ parsedInput: { id, pedidoId, partId, shape }, ctx: { user, supabase } }) => {
 
   const key = roastAppKey(user.id)
   if (!key || !isPickingEnabled(user.id)) throw new Error('pick_off')
@@ -170,8 +170,13 @@ export const printStickers = authActionClient
   const picking = pickedParts(order).find((p) => p.pedido_id === pedidoId)
   if (!picking || (partId && !picking.salidas.some((s) => s.id === partId))) throw new Error('print_not_picked')
 
+  const stickers = picking.salidas
+    // A part without bags only topped up another one's.
+    .filter((s) => (partId ? s.id === partId : s.bolsas))
+    .map((s) => ({ salida_id: s.id, copias: partId ? 1 : s.bolsas, tipo: 'cafe', sentido: shape }))
+
   try {
-    await callRoastApp(key, `/salidas/${pedidoId}/imprimir`, partId ? { stickers: [{ salida_id: partId, copias: 1 }] } : null)
+    await callRoastApp(key, `/salidas/${pedidoId}/imprimir`, { stickers })
   } catch (err) {
     if (err instanceof RoastAppError && err.status === 0) throw new Error('print_no_answer')
     throw err

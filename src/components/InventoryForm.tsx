@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { FormCard } from '@/components/ui/form-card'
 import type { InventoryRecord, UserSettingsRecord } from '@/types'
 import { useTranslation } from '@/i18n/LanguageProvider'
-import { useCreateInventoryItem, useUpdateInventoryItem } from '@/hooks/queries'
+import { useCreateInventoryItem, useRoastAppStock, useUpdateInventoryItem } from '@/hooks/queries'
 import { roastLossPercentage as calculateRoastLossPercentage } from '@/utils/calculations'
 import { toast } from 'sonner'
 
@@ -29,6 +29,7 @@ interface InventoryFormProps {
 
 export function InventoryForm({ initialData, settings, onSuccess, onCancel, inline = false }: InventoryFormProps) {
   const { t } = useTranslation()
+  const { data: roastApp } = useRoastAppStock()
 
   const { register, handleSubmit, control, watch, setValue, formState: { errors }, reset } = useForm<InventoryFormValues>({
     resolver: zodResolver(inventorySchema),
@@ -45,6 +46,8 @@ export function InventoryForm({ initialData, settings, onSuccess, onCancel, inli
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const category = watch('category')
+  // Counted in the roasting app, so there is nothing to write down here.
+  const countedElsewhere = category === 'green_coffee' && !!roastApp?.enabled
   const stockGrams = watch('stock_grams')
   const costCurrency = watch('cost_currency')
 
@@ -97,7 +100,7 @@ export function InventoryForm({ initialData, settings, onSuccess, onCancel, inli
       // Unchanged stock is left out so a stale form value can't overwrite
       // deductions made by orders while the form was open.
       const { stock_grams, ...rest } = payload
-      const params = stock_grams === initialData.stock_grams ? rest : payload
+      const params = countedElsewhere || stock_grams === initialData.stock_grams ? rest : payload
       updateMutation.mutate(
         { id: initialData.id, params },
         { onSuccess: onMutationSuccess, onError: onMutationError }
@@ -110,10 +113,19 @@ export function InventoryForm({ initialData, settings, onSuccess, onCancel, inli
     }
   }
 
+  const submit = (e?: React.BaseSyntheticEvent) => {
+    // These fields aren't shown, and an old balance below zero would block the form.
+    if (countedElsewhere) {
+      setValue('stock_grams', Math.max(0, initialData?.stock_grams ?? 0))
+      setValue('low_stock_threshold_kg', initialData?.low_stock_threshold_kg ?? null)
+    }
+    return handleSubmit(onSubmit)(e)
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (inline && e.key === 'Enter') {
       e.preventDefault()
-      handleSubmit(onSubmit)()
+      submit()
     }
   }
 
@@ -133,7 +145,7 @@ export function InventoryForm({ initialData, settings, onSuccess, onCancel, inli
   )
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} onKeyDown={handleKeyDown} className="w-full">
+    <form onSubmit={submit} onKeyDown={handleKeyDown} className="w-full">
       <FormCard inline={inline} title={title} footer={footer}>
         <div className="space-y-2">
           <Label htmlFor="item_name" className="text-expresso">{t('inv_form_name')} <span className="text-red-500">*</span></Label>
@@ -207,7 +219,9 @@ export function InventoryForm({ initialData, settings, onSuccess, onCancel, inli
           </div>
         </div>
 
-        <div className="space-y-2">
+        {countedElsewhere ? (
+          <p className="text-sm text-expresso/70">{t('inv_form_counted_elsewhere')}</p>
+        ) : (<div className="space-y-2">
           <Label htmlFor="stock_grams" className="text-expresso">
             {category === 'green_coffee' ? t('inv_form_raw_stock') : t('inv_form_quantity')} <span className="text-red-500">*</span>
           </Label>
@@ -225,9 +239,9 @@ export function InventoryForm({ initialData, settings, onSuccess, onCancel, inli
               {t('inv_form_yield_est').replace('{loss}', roastLossPercentage.toFixed(1))} <span className="text-coffee-fruit font-bold">{(estimatedRoastedYield / 1000).toFixed(2)} kg</span>
             </p>
           )}
-        </div>
+        </div>)}
 
-        {category === 'green_coffee' && (
+        {category === 'green_coffee' && !countedElsewhere && (
           <div className="space-y-2">
             <Label htmlFor="low_stock_threshold_kg" className="text-expresso">
               {t('inv_form_low_stock_threshold')}

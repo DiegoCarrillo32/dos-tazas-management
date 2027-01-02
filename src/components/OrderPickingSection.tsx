@@ -47,6 +47,7 @@ export function OrderPickingSection({ order, onPick }: {
 function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPicking }) {
   const { t } = useTranslation()
   const undo = useUndoPick()
+  const [shape, setShape] = useStickerShape()
   const [confirming, setConfirming] = useState(false)
 
   return (
@@ -70,7 +71,8 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
           </div>
         </div>
       ))}
-      <StickerPrinting order={order} picking={part} />
+      {partBags(part) > 0 && <StickerShape value={shape} onChange={setShape} />}
+      <StickerPrinting order={order} picking={part} shape={shape} />
       <Button
         variant="outline"
         size="sm"
@@ -99,8 +101,42 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
   )
 }
 
+type Shape = 'vertical' | 'horizontal'
+
+/** How the 4x3 sticker goes on the bag. This device remembers the last one. */
+export function useStickerShape() {
+  const [shape, setShape] = useState<Shape>(() =>
+    typeof window !== 'undefined' && localStorage.getItem('sticker-shape') === 'horizontal' ? 'horizontal' : 'vertical')
+  return [shape, (next: Shape) => {
+    localStorage.setItem('sticker-shape', next)
+    setShape(next)
+  }] as const
+}
+
+export function StickerShape({ value, onChange }: { value: Shape; onChange: (shape: Shape) => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-expresso">{t('print_shape')}</span>
+      {(['vertical', 'horizontal'] as const).map((shape) => (
+        <Button
+          key={shape}
+          size="sm"
+          variant={value === shape ? 'secondary' : 'outline'}
+          aria-pressed={value === shape}
+          onClick={() => onChange(shape)}
+          className="max-md:min-h-11"
+        >
+          {t(shape === 'vertical' ? 'print_vertical' : 'print_horizontal')}
+        </Button>
+      ))}
+      <span className="text-xs text-expresso/60">{t('print_roll')}</span>
+    </div>
+  )
+}
+
 /** Print the picked bags' stickers: all of them, or one that came out wrong. */
-export function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking: OrderPicking }) {
+export function StickerPrinting({ order, picking, shape }: { order: OrderWithCustomer; picking: OrderPicking; shape: Shape }) {
   const { t } = useTranslation()
   const { data: printer } = useStickerPrinter()
   const { isPending, print } = useStickerPrint()
@@ -113,7 +149,7 @@ export function StickerPrinting({ order, picking }: { order: OrderWithCustomer; 
     <div className="space-y-2">
       <Button
         disabled={isPending}
-        onClick={() => print({ id: order.id, pedidoId: picking.pedido_id })}
+        onClick={() => print({ id: order.id, pedidoId: picking.pedido_id, shape })}
         className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
       >
         <Printer className="h-5 w-5" />
@@ -128,7 +164,7 @@ export function StickerPrinting({ order, picking }: { order: OrderWithCustomer; 
               variant="outline"
               size="sm"
               disabled={isPending}
-              onClick={() => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id })}
+              onClick={() => print({ id: order.id, pedidoId: picking.pedido_id, partId: part.id, shape })}
               className="gap-2 max-md:min-h-11"
             >
               <Printer className="h-4 w-4" />
@@ -145,7 +181,7 @@ export function StickerPrinting({ order, picking }: { order: OrderWithCustomer; 
 function useStickerPrint() {
   const { t } = useTranslation()
   const { mutateAsync, isPending } = usePrintStickers()
-  const print = (input: { id: string; pedidoId: string; partId?: number }) =>
+  const print = (input: { id: string; pedidoId: string; partId?: number; shape: Shape }) =>
     mutateAsync(input).then(
       () => toast.success(t('print_sent')),
       (err: Error) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed'))
@@ -194,6 +230,7 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
   const { t } = useTranslation()
   const pick = usePackOrders()
   const { print } = useStickerPrint()
+  const [shape] = useStickerShape()
   // Fixed on opening, so that trying again never packs a second time.
   const [pedidoId] = useState(() => nextPedidoId(order))
   const [bagCount] = useState(() => (order.bag_count || 1) - pickedBags(order))
@@ -215,7 +252,7 @@ function PickForm({ order, step, containers, onCancel, onSuccess }: PickOrderFor
   const submit = () =>
     pick.mutate({ orders: [{ id: order.id, pedidoId, parts: parts.filter((p) => p.bags > 0 || p.grams) }] }, {
       onSuccess: (result) => {
-        const action = { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId }) } }
+        const action = { label: t('print_action'), onClick: () => { print({ id: order.id, pedidoId, shape }) } }
         if (result?.recovered) toast.warning(t('pick_recovered'), { action })
         else toast.success(t(assigned < bagCount ? 'pick_success_part' : 'pick_success'), { action })
         onSuccess()
