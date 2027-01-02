@@ -15,7 +15,7 @@ type PaginationProps = {
 }
 
 /**
- * Shared paginator extracted from the inventory, customers, equipment and
+ * Shared paginator extracted from the inventory, customers and
  * history pages, which all shipped the same ~40-line windowed pager.
  */
 export function Pagination({

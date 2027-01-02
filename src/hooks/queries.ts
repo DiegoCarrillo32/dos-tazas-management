@@ -14,21 +14,12 @@ import type {
   CustomerUpdateParams,
   InventoryInsertParams,
   InventoryUpdateParams,
-  EquipmentRecord,
-  EquipmentInsertParams,
-  EquipmentUpdateParams,
   BagTypeRecord,
   BagTypeInsertParams,
   BagTypeUpdateParams,
-  MaintenanceLogRecord,
-  MaintenanceLogInsertParams,
-  MaintenanceLogUpdateParams,
   GreenCoffeeLotRecord,
   GreenCoffeeLotInsertParams,
   GreenCoffeeLotUpdateParams,
-  RoastBatchRecord,
-  RoastBatchInsertParams,
-  RoastBatchUpdateParams,
   B2BPartnerRecord,
   B2BPricingRecord,
   B2BRecurringOrderRecord,
@@ -51,31 +42,16 @@ import {
   deleteInventoryItem,
 } from '@/actions/inventory'
 import {
-  createEquipment,
-  updateEquipment,
-  deleteEquipment,
-} from '@/actions/equipment'
-import {
   createBagType,
   updateBagType,
   deleteBagType,
 } from '@/actions/bagTypes'
-import {
-  createMaintenanceLog,
-  updateMaintenanceLog,
-  deleteMaintenanceLog,
-} from '@/actions/maintenanceLogs'
 import {
   createGreenCoffeeLot,
   updateGreenCoffeeLot,
   deleteGreenCoffeeLot,
   shipGreenCoffeeLot,
 } from '@/actions/greenCoffeeLots'
-import {
-  createRoastBatch,
-  updateRoastBatch,
-  deleteRoastBatch,
-} from '@/actions/roastBatches'
 import { updateSettings } from '@/actions/settings'
 import {
   generateInvite,
@@ -116,12 +92,9 @@ export const queryKeys = {
   inventory: ['inventory'] as const,
   roastAppStock: ['roast_app_stock'] as const,
   settings: ['settings'] as const,
-  equipment: ['equipment'] as const,
   bagTypes: ['bag_types'] as const,
-  maintenanceLogs: (equipmentId: string) => ['maintenance_logs', equipmentId] as const,
   greenCoffeeLots: (inventoryId: string) => ['green_coffee_lots', inventoryId] as const,
   allGreenCoffeeLots: ['green_coffee_lots', 'all'] as const,
-  roastBatches: ['roast_batches'] as const,
   b2bPartners: ['b2b_partners'] as const,
   b2bPartnerPricing: (partnerId: string) => ['b2b_pricing', partnerId] as const,
   b2bRecurringOrders: (partnerId: string) => ['b2b_recurring_orders', partnerId] as const,
@@ -197,25 +170,10 @@ export function useSettings() {
   })
 }
 
-export function useEquipment() {
-  return useQuery<EquipmentRecord[]>({
-    queryKey: queryKeys.equipment,
-    queryFn: () => fetchJson('/api/equipment'),
-  })
-}
-
 export function useBagTypes() {
   return useQuery<BagTypeRecord[]>({
     queryKey: queryKeys.bagTypes,
     queryFn: () => fetchJson('/api/bag-types'),
-  })
-}
-
-export function useMaintenanceLogs(equipmentId: string) {
-  return useQuery<MaintenanceLogRecord[]>({
-    queryKey: queryKeys.maintenanceLogs(equipmentId),
-    queryFn: () => fetchJson(`/api/maintenance/${equipmentId}`),
-    enabled: !!equipmentId,
   })
 }
 
@@ -231,13 +189,6 @@ export function useAllGreenCoffeeLots() {
   return useQuery<GreenCoffeeLotRecord[]>({
     queryKey: queryKeys.allGreenCoffeeLots,
     queryFn: () => fetchJson('/api/inventory/all-lots'),
-  })
-}
-
-export function useRoastBatches() {
-  return useQuery<RoastBatchRecord[]>({
-    queryKey: queryKeys.roastBatches,
-    queryFn: () => fetchJson('/api/roasts'),
   })
 }
 
@@ -515,37 +466,6 @@ export function useUpdateSettings() {
   })
 }
 
-export function useCreateEquipment() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (params: EquipmentInsertParams) => createEquipment(params),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.equipment })
-    },
-  })
-}
-
-export function useUpdateEquipment() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, params }: { id: string; params: EquipmentUpdateParams }) =>
-      updateEquipment(id, params),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.equipment })
-    },
-  })
-}
-
-export function useDeleteEquipment() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => deleteEquipment(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.equipment })
-    },
-  })
-}
-
 export function useCreateBagType() {
   const qc = useQueryClient()
   return useMutation({
@@ -573,37 +493,6 @@ export function useDeleteBagType() {
     mutationFn: (id: string) => deleteBagType(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.bagTypes })
-    },
-  })
-}
-
-export function useCreateMaintenanceLog(equipmentId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (params: MaintenanceLogInsertParams) => createMaintenanceLog(params),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.maintenanceLogs(equipmentId) })
-    },
-  })
-}
-
-export function useUpdateMaintenanceLog(equipmentId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, params }: { id: string; params: MaintenanceLogUpdateParams }) =>
-      updateMaintenanceLog(id, params),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.maintenanceLogs(equipmentId) })
-    },
-  })
-}
-
-export function useDeleteMaintenanceLog(equipmentId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => deleteMaintenanceLog(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.maintenanceLogs(equipmentId) })
     },
   })
 }
@@ -650,40 +539,6 @@ export function useShipGreenCoffeeLot(inventoryId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.greenCoffeeLots(inventoryId) })
       qc.invalidateQueries({ queryKey: queryKeys.allGreenCoffeeLots })
-    },
-  })
-}
-
-export function useCreateRoastBatch() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (params: RoastBatchInsertParams) => createRoastBatch(params),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.roastBatches })
-      qc.invalidateQueries({ queryKey: queryKeys.inventory }) // Roast deducts stock
-    },
-  })
-}
-
-export function useUpdateRoastBatch() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, params }: { id: string; params: RoastBatchUpdateParams }) =>
-      updateRoastBatch(id, params),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.roastBatches })
-      qc.invalidateQueries({ queryKey: queryKeys.inventory })
-    },
-  })
-}
-
-export function useDeleteRoastBatch() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => deleteRoastBatch(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.roastBatches })
-      qc.invalidateQueries({ queryKey: queryKeys.inventory })
     },
   })
 }
@@ -978,4 +833,3 @@ export function useRevertTimeLogToPending() {
     },
   })
 }
-

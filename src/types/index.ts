@@ -263,36 +263,6 @@ export type BagTypeRecord = {
 export type BagTypeInsertParams = Omit<BagTypeRecord, 'id' | 'user_id' | 'created_at'>
 export type BagTypeUpdateParams = Partial<BagTypeInsertParams>
 
-// --- Equipment ---
-export type EquipmentRecord = {
-  id: string
-  user_id: string
-  name: string
-  type: string
-  manufacturer: string | null
-  model: string | null
-  purchase_date: string | null
-  created_at: string
-}
-
-export type EquipmentInsertParams = Omit<EquipmentRecord, 'id' | 'user_id' | 'created_at'>
-export type EquipmentUpdateParams = Partial<EquipmentInsertParams>
-
-// --- Maintenance Logs ---
-export type MaintenanceLogRecord = {
-  id: string
-  user_id: string
-  equipment_id: string
-  maintenance_type: string
-  description: string
-  cost: number | null
-  date: string
-  created_at: string
-}
-
-export type MaintenanceLogInsertParams = Omit<MaintenanceLogRecord, 'id' | 'user_id' | 'created_at'>
-export type MaintenanceLogUpdateParams = Partial<MaintenanceLogInsertParams>
-
 // --- Green Coffee Lots ---
 export type GreenCoffeeLotRecord = {
   id: string
@@ -319,22 +289,6 @@ export type GreenCoffeeLotInsertParams = Omit<GreenCoffeeLotRecord, 'id' | 'user
 export type GreenCoffeeLotUpdateParams = Partial<GreenCoffeeLotInsertParams>
 
 // --- Roast Batches ---
-export type RoastBatchRecord = {
-  id: string
-  user_id: string
-  equipment_id: string | null
-  green_lot_id: string
-  weight_in_grams: number
-  weight_out_grams: number
-  roast_time_minutes: number | null
-  notes: string | null
-  created_at: string
-  equipment_name?: string
-  green_lot_name?: string
-}
-
-export type RoastBatchInsertParams = Omit<RoastBatchRecord, 'id' | 'user_id' | 'created_at' | 'equipment_name' | 'green_lot_name'>
-export type RoastBatchUpdateParams = Partial<RoastBatchInsertParams>
 
 // ============================================================
 // B2B Partner Portal Types
