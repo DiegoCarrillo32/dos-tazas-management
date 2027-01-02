@@ -35,12 +35,10 @@ describe('i18n dictionaries', () => {
       'nav_dashboard',
       'nav_pos',
       'nav_inventory',
-      'nav_roasts',
       'nav_b2b',
       'nav_history',
       'nav_customers',
       'nav_analytics',
-      'nav_equipment',
       'nav_settings',
     ]
 

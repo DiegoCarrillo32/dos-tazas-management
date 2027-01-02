@@ -6,14 +6,6 @@ export const customerSchema = z.object({
   address: z.string().optional().nullable(),
 })
 
-export const equipmentSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  type: z.string().min(1, 'Type is required'),
-  manufacturer: z.string().optional(),
-  model: z.string().optional(),
-  purchase_date: z.string().optional(),
-})
-
 export const greenCoffeeLotSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   origin: z.string().optional(),
@@ -39,13 +31,6 @@ export const inventorySchema = z.object({
   cost_currency: z.string().nullable().optional(),
   notes: z.string().optional(),
   low_stock_threshold_kg: z.number().min(0).nullable().optional(),
-})
-
-export const maintenanceSchema = z.object({
-  maintenance_type: z.string().min(1, 'Type is required'),
-  description: z.string().min(1, 'Description is required'),
-  cost: z.number().nullable().optional(),
-  date: z.string().min(1, 'Date is required'),
 })
 
 export const orderSchema = z.object({
@@ -92,15 +77,6 @@ export const recurringSchema = z.object({
   bag_type_id: z.string().optional().nullable(),
   frequency: z.enum(["weekly", "biweekly", "monthly"]),
   day_of_week: z.number().min(0).max(6),
-})
-
-export const roastBatchSchema = z.object({
-  equipment_id: z.string().optional().nullable(),
-  green_lot_id: z.string().min(1, 'Green coffee lot is required'),
-  weight_in_grams: z.number().min(1, 'Weight in must be greater than 0'),
-  weight_out_grams: z.number().min(1, 'Weight out must be greater than 0'),
-  roast_time_minutes: z.number().nullable().optional(),
-  notes: z.string().optional(),
 })
 
 export const settingsSchema = z.object({

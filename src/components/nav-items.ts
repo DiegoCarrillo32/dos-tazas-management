@@ -1,5 +1,4 @@
 import {
-  Calculator,
   Settings,
   BarChart3,
   Users,
@@ -9,7 +8,6 @@ import {
   Clock,
   Flame,
   Briefcase,
-  Wrench,
   LayoutDashboard,
   RefreshCw,
   ShoppingCart,
@@ -53,9 +51,6 @@ export const sections: NavSection[] = [
     labelKey: "sidebar_section_operations",
     items: [
       { titleKey: "nav_inventory", tabKey: "tab_inventory", url: "/inventory", icon: Package },
-      { titleKey: "nav_roasts", url: "/roasts", icon: Flame },
-      { titleKey: "nav_calculator", url: "/calculator", icon: Calculator },
-      { titleKey: "nav_equipment", url: "/equipment", icon: Wrench },
     ],
   },
   {
@@ -87,9 +82,6 @@ const partnerAllowedKeys: DictionaryKey[] = [
   "nav_analytics",
   "nav_history",
   "nav_inventory",
-  "nav_roasts",
-  "nav_calculator",
-  "nav_equipment",
   "nav_settings",
   "nav_partner_dashboard",
   "nav_partner_roasting",
