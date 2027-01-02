@@ -7,6 +7,10 @@ import { DndContext, useSensor, useSensors, PointerSensor, DragEndEvent, useDrop
 import { restrictToWindowEdges } from '@dnd-kit/modifiers'
 import { useUpdateFulfillment } from '@/hooks/queries'
 import { errorText } from '@/i18n/dictionaries'
+import { PickOrderForm } from '@/components/OrderPickingSection'
+import { GenericModal } from '@/components/ui/GenericModal'
+import { usePickingRequired } from '@/hooks/use-order-actions'
+import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -18,34 +22,48 @@ interface ColumnBodyProps {
   settings?: UserSettingsRecord
   color: string
   emptyText: string
+  onPick: (order: OrderWithCustomer) => void
 }
 
 /** The column's contents. Knows nothing about dropping — see DroppableColumn. */
-const ColumnBody = ({ title, items, customers, inventoryItems, settings, color, emptyText, isOver = false }: ColumnBodyProps & { isOver?: boolean }) => (
-  <div
-    className={cn(
-      'flex flex-col gap-4 p-4 rounded-xl border transition-all duration-200 shadow-inner min-h-[500px]',
-      isOver
-        ? 'border-coffee-fruit bg-coffee-fruit/5 ring-2 ring-coffee-fruit/20 scale-[1.01]'
-        : cn('border-warm-roast/10', color)
-    )}
-  >
-    <h2 className="font-heading text-xl text-expresso mb-2 flex justify-between items-center">
-      {title}
-      <span className="text-sm font-sans bg-white-pergamino text-expresso shadow-sm px-3 py-1 rounded-full font-bold">
-        {items.length}
-      </span>
-    </h2>
-    <div className="flex flex-col gap-4">
-      {items.map(order => <OrderCard key={order.id} order={order} customers={customers} inventoryItems={inventoryItems} settings={settings} />)}
+const ColumnBody = ({ title, items, customers, inventoryItems, settings, color, emptyText, onPick, isOver = false }: ColumnBodyProps & { isOver?: boolean }) => {
+  const { t } = useTranslation()
+  const owed = items
+    .filter((o) => o.payment_status === 'pending')
+    .reduce((sum, o) => sum + Number(o.total_price), 0)
+
+  return (
+    <div
+      className={cn(
+        'flex flex-col gap-4 transition-all duration-200 md:min-h-[500px] md:rounded-xl md:border md:p-4 md:shadow-inner',
+        isOver
+          ? 'border-coffee-fruit bg-coffee-fruit/5 ring-2 ring-coffee-fruit/20 scale-[1.01]'
+          : cn('border-warm-roast/10', color)
+      )}
+    >
+      {/* On the phone the selected tab already names the column. */}
+      <div>
+        <h2 className="hidden items-center justify-between font-heading text-xl text-expresso md:flex">
+          {title}
+          <span className="rounded-full bg-white-pergamino px-3 py-1 font-sans text-sm font-bold text-expresso shadow-sm">
+            {items.length}
+          </span>
+        </h2>
+        {owed > 0 && (
+          <p className="text-sm text-expresso/70">
+            {t('orders_to_collect')}: <span className="font-bold text-expresso">{formatCurrency(owed, settings)}</span>
+          </p>
+        )}
+      </div>
+      {items.map(order => <OrderCard key={order.id} order={order} customers={customers} inventoryItems={inventoryItems} settings={settings} onPick={onPick} />)}
       {items.length === 0 && (
-        <div className="text-sm text-expresso/50 text-center py-12 border-2 border-dashed border-warm-roast/20 rounded-lg bg-white/50 dark:bg-white/5">
+        <div className="text-sm text-expresso/60 text-center py-12 border-2 border-dashed border-warm-roast/20 rounded-lg bg-card/50">
           {emptyText}
         </div>
       )}
     </div>
-  </div>
-)
+  )
+}
 
 /**
  * Only the desktop board is droppable. The mobile branch renders ColumnBody
@@ -72,12 +90,14 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
   }
 
   const columns: { status: FulfillmentStatus; title: string; color: string }[] = [
-    { status: 'pending', title: t('orders_pending'), color: 'bg-yellow-50/50 dark:bg-yellow-950/10' },
-    { status: 'roasted', title: t('orders_roasted'), color: 'bg-orange-50/50 dark:bg-orange-950/10' },
-    { status: 'delivered', title: t('orders_delivered'), color: 'bg-green-50/50 dark:bg-green-950/10' },
+    { status: 'pending', title: t('orders_pending'), color: 'md:bg-yellow-50/50 md:dark:bg-yellow-950/10' },
+    { status: 'roasted', title: t('orders_roasted'), color: 'md:bg-orange-50/50 md:dark:bg-orange-950/10' },
+    { status: 'delivered', title: t('orders_delivered'), color: 'md:bg-green-50/50 md:dark:bg-green-950/10' },
   ]
 
   const fulfillmentMutation = useUpdateFulfillment()
+  const pickingRequired = usePickingRequired()
+  const [picking, setPicking] = useState<OrderWithCustomer | null>(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -92,7 +112,9 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
       const newStatus = over.id as FulfillmentStatus
 
       const order = orders.find(o => o.id === orderId)
-      if (order && order.fulfillment_status !== newStatus) {
+      if (order?.fulfillment_status === 'pending' && newStatus !== 'pending' && pickingRequired) {
+        setPicking(order)
+      } else if (order && order.fulfillment_status !== newStatus) {
         fulfillmentMutation.mutate({ id: orderId, status: newStatus }, {
           onError: (err) => toast.error(errorText(t, err, 'order_update_failed')),
         })
@@ -151,6 +173,7 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
               customers={customers}
               inventoryItems={inventoryItems}
               settings={settings}
+              onPick={setPicking}
             />
           ))}
       </div>
@@ -169,10 +192,21 @@ export function OrdersBoard({ orders, customers, inventoryItems, settings }: { o
               customers={customers}
               inventoryItems={inventoryItems}
               settings={settings}
+              onPick={setPicking}
             />
           ))}
         </div>
       </DndContext>
+
+      <GenericModal
+        variant="bare"
+        isOpen={!!picking}
+        onClose={() => setPicking(null)}
+        title={t('pick_title')}
+        contentClassName="sm:max-w-[480px]"
+      >
+        {picking && <PickOrderForm order={picking} onCancel={() => setPicking(null)} onSuccess={() => setPicking(null)} />}
+      </GenericModal>
     </>
   )
 }

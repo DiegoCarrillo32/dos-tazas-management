@@ -1,7 +1,8 @@
 import * as z from 'zod'
 
+// Messages that are dictionary keys are translated where they are shown.
 export const customerSchema = z.object({
-  full_name: z.string().min(1, 'Full name is required'),
+  full_name: z.string().min(1, 'cust_form_err_name'),
   phone: z.string().optional().nullable(),
   address: z.string().optional().nullable(),
 })
@@ -49,14 +50,14 @@ export const maintenanceSchema = z.object({
 })
 
 export const orderSchema = z.object({
-  customer_id: z.string().min(1, 'Customer is required'),
+  customer_id: z.string().min(1, 'order_form_err_customer'),
   inventory_id: z.string().optional().nullable(),
   preparation_method: z.string().min(1, 'Preparation method is required'),
   roast_level: z.string().min(1, 'Roast level is required'),
-  amount_grams: z.number().min(1, 'Amount must be greater than 0'),
-  bag_count: z.number().min(1, 'At least 1 bag required').optional().nullable(),
+  amount_grams: z.number({ error: 'order_form_err_amount' }).min(1, 'order_form_err_amount'),
+  bag_count: z.number().min(1, 'order_form_err_bags').optional().nullable(),
   bag_type_id: z.string().optional().nullable(),
-  total_price: z.number().min(0, 'Cannot be negative'),
+  total_price: z.number({ error: 'order_form_err_price' }).min(0, 'order_form_err_price'),
   origin_notes: z.string().optional().nullable(),
   company_name: z.string().optional().nullable(),
   partner_id: z.string().optional().nullable(),
