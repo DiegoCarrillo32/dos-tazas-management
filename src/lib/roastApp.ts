@@ -23,6 +23,7 @@ export function isPickingEnabled(userId: string): boolean {
   return process.env.VENTAS_ALISTAR === 'true' && roastAppKey(userId) !== null
 }
 
+/** Without `body` it is a GET; `null` is a POST without one. */
 export async function callRoastApp<T>(key: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
@@ -30,9 +31,9 @@ export async function callRoastApp<T>(key: string, path: string, body?: unknown)
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         Authorization: `Bearer ${key}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body == null ? {} : { 'Content-Type': 'application/json' }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body == null ? undefined : JSON.stringify(body),
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
     })

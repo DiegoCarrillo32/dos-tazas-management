@@ -33,7 +33,7 @@ vi.mock('@/utils/supabase/server', () => ({
   }),
 }))
 
-import { pickOrder, undoPick } from './picking'
+import { pickOrder, printStickers, undoPick } from './picking'
 import { deleteOrder, updateFulfillmentStatus, updateOrder } from './orders'
 
 const fetchMock = vi.fn()
@@ -121,6 +121,37 @@ describe('undoPick', () => {
     fetchMock.mockResolvedValue(Response.json({ detail: 'El envase ya se volvió a llenar.' }, { status: 409 }))
     expect((await undoPick({ id: ID }))?.serverError).toBe('El envase ya se volvió a llenar.')
     expect(updates).toEqual([])
+  })
+})
+
+describe('printStickers', () => {
+  beforeEach(() => { order = { ...order, picking, fulfillment_status: 'roasted' } })
+
+  it('prints one per bag without a body, or a single one of a part', async () => {
+    fetchMock.mockImplementation(async () => Response.json({}))
+    expect((await printStickers({ id: ID }))?.data).toEqual({ success: true })
+    await printStickers({ id: ID, partId: 5 })
+    expect(fetchMock.mock.calls[0][0]).toMatch(`/salidas/${ID}/imprimir`)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: undefined })
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stickers: [{ salida_id: 5, copias: 1 }] })
+  })
+
+  it('asks once and does not invite to retry when there is no answer', async () => {
+    fetchMock.mockRejectedValue(new Error('timeout'))
+    expect((await printStickers({ id: ID }))?.serverError).toBe('print_no_answer')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows why when the printer is off', async () => {
+    fetchMock.mockResolvedValue(Response.json({ detail: 'La impresora está apagada.' }, { status: 409 }))
+    expect((await printStickers({ id: ID }))?.serverError).toBe('La impresora está apagada.')
+  })
+
+  it("refuses orders that aren't picked and parts of another one", async () => {
+    expect((await printStickers({ id: ID, partId: 99 }))?.serverError).toBe('print_not_picked')
+    order.picking = null
+    expect((await printStickers({ id: ID }))?.serverError).toBe('print_not_picked')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

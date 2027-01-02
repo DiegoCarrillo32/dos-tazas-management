@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { PackageCheck, Undo2 } from 'lucide-react'
+import { PackageCheck, Printer, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,13 +9,13 @@ import { Label } from '@/components/ui/label'
 import { GenericModal } from '@/components/ui/GenericModal'
 import { FormCard } from '@/components/ui/form-card'
 import { LoadError } from '@/components/LoadError'
-import { usePickOrder, useRoastAppStock, useUndoPick } from '@/hooks/queries'
+import { usePickOrder, usePrintStickers, useRoastAppStock, useStickerPrinter, useUndoPick } from '@/hooks/queries'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import { errorText } from '@/i18n/dictionaries'
 import { formatKg, formatRoastDates } from '@/lib/format'
 import { bagGrams, containersFor, suggestBags } from '@/utils/picking'
 import type { OrderWithCustomer } from '@/types'
-import type { RoastAppContainer } from '@/types/roastApp'
+import type { OrderPicking, RoastAppContainer } from '@/types/roastApp'
 
 /** Pick an order from the roasting app's containers, or undo it. Nothing when picking is off. */
 export function OrderPickingSection({ order, onPick, onDone }: {
@@ -53,6 +53,7 @@ export function OrderPickingSection({ order, onPick, onDone }: {
             </div>
           </div>
         ))}
+        <StickerPrinting order={order} picking={order.picking} />
         <Button
           variant="outline"
           size="sm"
@@ -97,6 +98,60 @@ export function OrderPickingSection({ order, onPick, onDone }: {
   )
 }
 
+/** Print the picked bags' stickers: all of them, or one that came out wrong. */
+function StickerPrinting({ order, picking }: { order: OrderWithCustomer; picking: OrderPicking }) {
+  const { t } = useTranslation()
+  const { data: printer } = useStickerPrinter()
+  const { isPending, print } = useStickerPrint()
+  // A part without bags only topped up another one's.
+  const parts = picking.salidas.filter((part) => part.bolsas)
+  const total = parts.reduce((sum, part) => sum + (part.bolsas ?? 0), 0)
+  if (total === 0) return null
+
+  return (
+    <div className="space-y-2">
+      <Button
+        disabled={isPending}
+        onClick={() => print({ id: order.id })}
+        className="w-full min-h-11 bg-warm-roast hover:bg-coffee-fruit text-white gap-2 rounded-full font-bold"
+      >
+        <Printer className="h-5 w-5" />
+        {t('print_all').replace('{count}', String(total))}
+      </Button>
+      {printer?.ready === false && <p className="text-xs text-coffee-fruit">{t('print_off')}</p>}
+      {total > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {parts.map((part) => (
+            <Button
+              key={part.id}
+              variant="outline"
+              size="sm"
+              disabled={isPending}
+              onClick={() => print({ id: order.id, partId: part.id })}
+              className="gap-2 max-md:min-h-11"
+            >
+              <Printer className="h-4 w-4" />
+              {t('print_one')}{parts.length > 1 && ` · ${part.envase}`}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The toasts outlive the picking form, which closes as soon as it is saved. */
+function useStickerPrint() {
+  const { t } = useTranslation()
+  const { mutateAsync, isPending } = usePrintStickers()
+  const print = (input: { id: string; partId?: number }) =>
+    mutateAsync(input).then(
+      () => toast.success(t('print_sent')),
+      (err: Error) => toast.error(errorText(t, err instanceof TypeError ? new Error('print_no_answer') : err, 'print_failed'))
+    )
+  return { isPending, print }
+}
+
 interface PickOrderFormProps {
   order: OrderWithCustomer
   onCancel: () => void
@@ -119,6 +174,7 @@ export function PickOrderForm(props: PickOrderFormProps) {
 function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps & { containers: RoastAppContainer[] }) {
   const { t } = useTranslation()
   const pick = usePickOrder()
+  const { print } = useStickerPrint()
   const bagCount = order.bag_count || 1
   const [rows, setRows] = useState<Record<string, { bags: string; grams: string }>>(() => {
     const bags = suggestBags(containers, bagCount, bagGrams(order))
@@ -138,8 +194,9 @@ function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps
   const submit = () =>
     pick.mutate({ id: order.id, parts: parts.filter((p) => p.bags > 0 || p.grams) }, {
       onSuccess: (result) => {
-        if (result?.recovered) toast.warning(t('pick_recovered'))
-        else toast.success(t('pick_success'))
+        const action = { label: t('print_action'), onClick: () => { print({ id: order.id }) } }
+        if (result?.recovered) toast.warning(t('pick_recovered'), { action })
+        else toast.success(t('pick_success'), { action })
         onSuccess()
       },
       onError: (err) => toast.error(errorText(t, err, 'pick_failed')),

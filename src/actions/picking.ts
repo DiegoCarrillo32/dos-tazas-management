@@ -102,6 +102,37 @@ export const undoPick = authActionClient
   return { success: true }
 })
 
+/**
+ * Send the picked bags' stickers to the roastery's printer: one per bag, or a
+ * single one for a part. Never retried: a repeat prints them again.
+ */
+export const printStickers = authActionClient
+  .schema(z.object({ id: z.string().uuid(), partId: z.number().int().optional() }))
+  .action(async ({ parsedInput: { id, partId }, ctx: { user, supabase } }) => {
+
+  const key = roastAppKey(user.id)
+  if (!key || !isPickingEnabled(user.id)) throw new Error('pick_off')
+
+  const { data: order, error } = await supabase
+    .from('orders')
+    .select('picking')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .is('deleted_at', null)
+    .single()
+  if (error || !order) throw new Error('order_update_failed')
+  const picking = order.picking as OrderPicking | null
+  if (!picking || (partId && !picking.salidas.some((s) => s.id === partId))) throw new Error('print_not_picked')
+
+  try {
+    await callRoastApp(key, `/salidas/${id}/imprimir`, partId ? { stickers: [{ salida_id: partId, copias: 1 }] } : null)
+  } catch (err) {
+    if (err instanceof RoastAppError && err.status === 0) throw new Error('print_no_answer')
+    throw err
+  }
+  return { success: true }
+})
+
 /** Say which coffee a roasting app lot is, or null to unlink it. */
 export const setLotCoffee = authActionClient
   .schema(z.object({ lotCode: z.string().min(1), inventoryId: z.string().uuid().nullable() }))
