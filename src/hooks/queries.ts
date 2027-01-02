@@ -78,7 +78,8 @@ import {
 } from '@/actions/roastingOrders'
 import type { FulfillmentStatus, PaymentStatus, UserSettingsUpdateParams } from '@/types'
 import { packOrders, printStickers, setLotCoffee, undoPick } from '@/actions/picking'
-import type { RoastAppStock } from '@/types/roastApp'
+import { printSample, takeSample, undoSample } from '@/actions/samples'
+import type { RoastAppStock, RoastAppSample } from '@/types/roastApp'
 import type { PickPart } from '@/utils/picking'
 import type { RepeatableOrder } from '@/utils/repeatOrders'
 
@@ -92,6 +93,7 @@ export const queryKeys = {
   inventory: ['inventory'] as const,
   roastAppStock: ['roast_app_stock'] as const,
   stickerPrinter: ['sticker_printer'] as const,
+  samples: ['samples'] as const,
   settings: ['settings'] as const,
   bagTypes: ['bag_types'] as const,
   greenCoffeeLots: (inventoryId: string) => ['green_coffee_lots', inventoryId] as const,
@@ -161,6 +163,14 @@ export function useRoastAppStock() {
     queryKey: queryKeys.roastAppStock,
     queryFn: () => fetchJson('/api/roast-app'),
     staleTime: 60_000, // another service, slow to answer
+  })
+}
+
+/** The samples taken out in the last days. */
+export function useSamples() {
+  return useQuery<RoastAppSample[]>({
+    queryKey: queryKeys.samples,
+    queryFn: () => fetchJson('/api/roast-app/samples'),
   })
 }
 
@@ -357,6 +367,7 @@ function usePickingMutation<T, R>(run: (input: T) => Promise<{ data?: R; serverE
     onSettled: () => {
       qc.invalidateQueries({ queryKey: queryKeys.orders })
       qc.invalidateQueries({ queryKey: queryKeys.roastAppStock })
+      qc.invalidateQueries({ queryKey: queryKeys.samples })
     },
   })
 }
@@ -375,6 +386,14 @@ export function usePrintStickers() {
     },
   })
 }
+
+export const useTakeSample = () =>
+  usePickingMutation((input: { id: string; container: string; bags: number; grams: number; grind: string }) => takeSample(input))
+
+export const useUndoSample = () => usePickingMutation((input: { id: string }) => undoSample(input))
+
+export const usePrintSample = () =>
+  usePickingMutation((input: { id: string; partId: number; copies: number }) => printSample(input))
 
 export const useSetLotCoffee = () =>
   usePickingMutation((input: { lotCode: string; inventoryId: string | null }) => setLotCoffee(input))

@@ -39,6 +39,19 @@ export interface RoastAppPickPart {
   batches: { codigo: string; pct: number }[]
 }
 
+/** Coffee taken out as samples, which isn't in any order. */
+export interface RoastAppSample {
+  /** Its id as if it were an order. */
+  id: string
+  partId: number
+  date: string
+  container: string
+  coffee: string | null
+  /** All the samples together. */
+  grams: number
+  bags: number
+}
+
 /** One time something of a line was packed; `orders.picking` keeps them all. */
 export interface OrderPicking {
   /** Its id in the roasting app. */

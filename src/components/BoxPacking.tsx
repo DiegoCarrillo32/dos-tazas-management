@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, PackageCheck, Plus, Printer, QrCode, Trash2 } from 'lucide-react'
+import { ArrowRight, Coffee, PackageCheck, Plus, Printer, QrCode, Trash2 } from 'lucide-react'
 import { QuantityStepper, Stepper } from 'dos-tazas-design-system'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -11,15 +11,17 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { OrderForm } from '@/components/OrderForm'
 import { StickerPrinting, StickerShape, useStickerShape } from '@/components/OrderPickingSection'
+import { SampleForm } from '@/components/SampleForm'
 import { QrScanner } from '@/components/QrScanner'
 import { optionLabel, PREPARATION_METHODS } from '@/config/orderOptions'
 import { useOrders, usePackOrders, usePrintStickers, useRoastAppStock, useStickerPrinter } from '@/hooks/queries'
 import { errorText } from '@/i18n/dictionaries'
 import { useTranslation } from '@/i18n/LanguageProvider'
-import { formatKg, formatRoastDates, formatWeight } from '@/lib/format'
+import { formatKg, formatWeight } from '@/lib/format'
 import type { CustomerRecord, InventoryRecord, OrderWithCustomer, UserSettingsRecord } from '@/types'
 import type { OrderPicking, RoastAppStock } from '@/types/roastApp'
-import { bagsMissing, gramsToFinish, gramsToShare, NO_SHARE, partsByLine, readContainerCode, tidy, type Share, type Take } from '@/utils/boxPacking'
+import { bagsMissing, gramsToFinish, gramsTaken, NO_SHARE, partsByLine, readContainerCode, tidy, type Share, type Take } from '@/utils/boxPacking'
+import { deliveryIdOf } from '@/utils/deliveries'
 import { bagGrams, containerCoffee, nextPedidoId, type PickPart } from '@/utils/picking'
 
 type Stock = Extract<RoastAppStock, { enabled: true }>
@@ -41,6 +43,17 @@ function readDraft(): Draft {
   }
 }
 
+/** Put together what is delivered together. */
+function byDelivery<T>(items: T[], lineOf: (item: T) => OrderWithCustomer | undefined): T[][] {
+  const groups = new Map<unknown, T[]>()
+  for (const item of items) {
+    const line = lineOf(item)
+    const key = line ? deliveryIdOf(line) : item
+    groups.set(key, [...(groups.get(key) ?? []), item])
+  }
+  return [...groups.values()]
+}
+
 const customerName = (line?: OrderWithCustomer) => line?.customers?.full_name || line?.company_name || '—'
 
 interface BoxPackingProps {
@@ -58,6 +71,7 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
   const [step, setStep] = useState(draft.sent ? 1 : 0)
   const [packed, setPacked] = useState<{ line: OrderWithCustomer; part: OrderPicking }[]>([])
   const [creatingFor, setCreatingFor] = useState<Take | null>(null)
+  const [sampling, setSampling] = useState(false)
   const { refetch: refetchOrders } = useOrders()
   const pack = usePackOrders()
   const { confirm, confirmDialog } = useConfirm()
@@ -69,12 +83,21 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
   const setTakes = (next: Take[]) => setDraft({ takes: next, sent: null })
   const coffeeName = (id: string) => inventoryItems.find((i) => i.id === id)?.item_name ?? '—'
 
+  const leftIn = (take: Take, lines: OrderWithCustomer[]) =>
+    (stock.containers.find((c) => c.codigo === take.container)?.gramos ?? 0) - gramsTaken(take, lines)
+
+  /** Open a container, or bring it to the top if it already is. */
+  const openContainer = (container: string, coffeeId: string) => {
+    const open = takes.find((take) => take.container === container) ?? { id: crypto.randomUUID(), container, coffeeId, to: {} }
+    setTakes([open, ...takes.filter((take) => take !== open)])
+  }
+
   const giveToNew = async (take: Take, id?: string) => {
     setCreatingFor(null)
     const { data } = await refetchOrders()
     const line = data?.find((o) => o.id === id)
     if (!data || !line || line.inventory_id !== take.coffeeId) return
-    const bags = Math.min(Math.floor(gramsToShare(take, data) / bagGrams(line)), line.bag_count || 1)
+    const bags = Math.min(Math.floor(leftIn(take, data) / bagGrams(line)), line.bag_count || 1)
     if (bags < 1) return
     setDraft((prev) => ({
       sent: null,
@@ -113,8 +136,8 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
     })
   }
 
-  const allGiven = takes.length > 0 &&
-    takes.every((take) => Object.keys(take.to).length > 0 && gramsToShare(take, pending) === 0) &&
+  const allGiven = takes.some((take) => Object.keys(take.to).length > 0) &&
+    takes.every((take) => leftIn(take, pending) >= 0) &&
     pending.every((line) => gramsToFinish(line, takes) === 0)
   const discard = () => confirm({
     title: t('box_discard'),
@@ -133,7 +156,7 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
 
       {step === 0 && (
         <>
-          <TakeCoffee stock={stock} takes={takes} pending={pending} coffeeName={coffeeName} onAdd={(take) => setTakes([take, ...takes])} />
+          <ChooseContainer stock={stock} coffeeName={coffeeName} onChoose={openContainer} onSample={() => setSampling(true)} />
           {takes.map((take) => (
             <TakeCard
               key={take.id}
@@ -141,6 +164,7 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
               takes={takes}
               pending={pending}
               coffee={coffeeName(take.coffeeId)}
+              left={leftIn(take, pending)}
               onChange={(next) => setTakes(takes.map((other) => (other.id === take.id ? next : other)))}
               onRemove={() => setTakes(takes.filter((other) => other.id !== take.id))}
               onNewOrder={() => setCreatingFor(take)}
@@ -152,23 +176,29 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
       {step === 1 && (
         <>
           {draft.sent && !pack.isPending && <p className="text-sm font-bold text-coffee-fruit">{t('box_sent_hint')}</p>}
-          {(draft.sent ?? partsByLine(takes, pending)).map(({ id, parts }) => {
-            const line = orders.find((o) => o.id === id)
-            return (
-              <section key={id} className="space-y-2 rounded-2xl border border-warm-roast/10 bg-card p-4 text-sm text-expresso">
-                <h2 className="font-heading text-base">{customerName(line)}</h2>
-                {line && (
-                  <p>{line.inventory?.item_name ?? '—'} · {optionLabel(PREPARATION_METHODS, line.preparation_method, t)}</p>
-                )}
-                {parts.map((part) => (
-                  <div key={part.container} className="flex justify-between gap-2">
-                    <span>{part.container}{part.bags > 0 && ` · ${t('box_bags').replace('{count}', String(part.bags))}`}</span>
-                    <span className="font-bold">{part.grams ?? part.bags * (line ? bagGrams(line) : 0)} g</span>
+          {byDelivery(draft.sent ?? partsByLine(takes, pending), ({ id }) => orders.find((o) => o.id === id)).map((group) => (
+            <section key={group[0].id} className="space-y-3 rounded-2xl border border-warm-roast/10 bg-card p-4 text-sm text-expresso">
+              <h2 className="font-heading text-base">{customerName(orders.find((o) => o.id === group[0].id))}</h2>
+              {group.map(({ id, parts }) => {
+                const line = orders.find((o) => o.id === id)
+                return (
+                  <div key={id}>
+                    {line && (
+                      <p className="font-bold">
+                        {parts.reduce((sum, part) => sum + part.bags, 0)} × {formatWeight(bagGrams(line))} · {line.inventory?.item_name ?? '—'} · {optionLabel(PREPARATION_METHODS, line.preparation_method, t)}
+                      </p>
+                    )}
+                    {parts.map((part) => (
+                      <p key={part.container} className="flex justify-between gap-2 text-expresso/70">
+                        <span>{part.container}</span>
+                        <span>{part.grams ?? part.bags * (line ? bagGrams(line) : 0)} g</span>
+                      </p>
+                    ))}
                   </div>
-                ))}
-              </section>
-            )
-          })}
+                )
+              })}
+            </section>
+          ))}
           <p className="text-sm text-expresso/70">{t('box_confirm_hint')}</p>
         </>
       )}
@@ -238,6 +268,25 @@ export function BoxPacking({ stock, orders, customers, inventoryItems, settings 
           />
         )}
       </GenericModal>
+      <GenericModal
+        variant="bare"
+        keepOpenOnOutsidePress
+        isOpen={sampling}
+        onClose={() => setSampling(false)}
+        title={t('sample_title')}
+        contentClassName="sm:max-w-[480px]"
+      >
+        {sampling && (
+          <SampleForm
+            containers={stock.containers.flatMap((c) => {
+              const coffee = containerCoffee(c, stock.lotCoffees)
+              return coffee && c.gramos > 0 ? [{ code: c.codigo, label: `${c.codigo} · ${coffeeName(coffee)}`, grams: c.gramos }] : []
+            })}
+            initialContainer={takes[0]?.container}
+            onClose={() => setSampling(false)}
+          />
+        )}
+      </GenericModal>
       {confirmDialog}
     </div>
   )
@@ -248,15 +297,17 @@ interface TakeCardProps {
   takes: Take[]
   pending: OrderWithCustomer[]
   coffee: string
+  /** Grams that stay in the container. */
+  left: number
   onChange: (take: Take) => void
   onRemove: () => void
   onNewOrder: () => void
 }
 
-/** What was taken out of a container, shared among the orders for that coffee. */
-function TakeCard({ take, takes, pending, coffee, onChange, onRemove, onNewOrder }: TakeCardProps) {
+/** A container, and the bags of each order that come out of it. */
+function TakeCard({ take, takes, pending, coffee, left, onChange, onRemove, onNewOrder }: TakeCardProps) {
   const { t } = useTranslation()
-  const left = gramsToShare(take, pending)
+  const taken = gramsTaken(take, pending)
   const lines = pending.filter((l) =>
     l.inventory_id === take.coffeeId && (take.to[l.id] || bagsMissing(l, takes) > 0 || gramsToFinish(l, takes) > 0)
   )
@@ -272,13 +323,12 @@ function TakeCard({ take, takes, pending, coffee, onChange, onRemove, onNewOrder
     <section className="space-y-4 rounded-2xl border border-warm-roast/10 bg-card p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 text-sm text-expresso">
-          <h2 className="font-heading text-base">{take.container} · {formatWeight(take.grams)}</h2>
-          <p>{coffee}</p>
+          <h2 className="font-heading text-base">{take.container} · {coffee}</h2>
+          <p className={left < 0 ? 'font-bold text-coffee-fruit' : undefined}>
+            {t('box_taken').replace('{grams}', formatWeight(taken))} · {t('pick_left').replace('{kg}', formatKg(left))}
+          </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className={left > 0 ? 'text-sm font-bold text-coffee-fruit' : 'flex items-center gap-1 text-sm font-bold text-expresso'}>
-            {left > 0 ? t('box_left').replace('{grams}', formatWeight(left)) : <><Check className="h-4 w-4" />{t('box_all_given')}</>}
-          </span>
+        <div className="shrink-0">
           <Button
             variant="ghost"
             size="icon"
@@ -336,9 +386,9 @@ function TakeCard({ take, takes, pending, coffee, onChange, onRemove, onNewOrder
               <Button variant="outline" size="sm" onClick={() => give(line.id, { start: 0 })} className="max-md:min-h-11">
                 {t('box_unstart').replace('{grams}', String(share.start))}
               </Button>
-            ) : left > 0 && left < size && missing > 0 && toFinish === 0 && (
-              <Button variant="outline" size="sm" onClick={() => give(line.id, { start: left })} className="max-md:min-h-11">
-                {t('box_start').replace('{grams}', String(left))}
+            ) : left >= 1 && left < size && missing > 0 && toFinish === 0 && (
+              <Button variant="outline" size="sm" onClick={() => give(line.id, { start: Math.floor(left) })} className="max-md:min-h-11">
+                {t('box_start').replace('{grams}', String(Math.floor(left)))}
               </Button>
             )}
             {share.finish > 0 && (
@@ -357,43 +407,29 @@ function TakeCard({ take, takes, pending, coffee, onChange, onRemove, onNewOrder
         )
       })}
 
-      <div className="flex flex-wrap gap-2">
-        {left > 0 && (
-          <Button variant="outline" size="sm" onClick={onNewOrder} className="gap-2 max-md:min-h-11">
-            <Plus className="h-4 w-4" />
-            {t('orders_new')}
-          </Button>
-        )}
-        {left > 0 && left < take.grams && (
-          <Button variant="outline" size="sm" onClick={() => onChange({ ...take, grams: take.grams - left })} className="max-md:min-h-11">
-            {t('box_lower').replace('{grams}', formatWeight(take.grams - left))}
-          </Button>
-        )}
-      </div>
+      {left > 0 && (
+        <Button variant="outline" size="sm" onClick={onNewOrder} className="gap-2 max-md:min-h-11">
+          <Plus className="h-4 w-4" />
+          {t('box_other_customer')}
+        </Button>
+      )}
     </section>
   )
 }
 
-interface TakeCoffeeProps {
+interface ChooseContainerProps {
   stock: Stock
-  takes: Take[]
-  pending: OrderWithCustomer[]
   coffeeName: (id: string) => string
-  onAdd: (take: Take) => void
+  onChoose: (container: string, coffeeId: string) => void
+  onSample: () => void
 }
 
-/** Choose a container, by its QR or from the list, and say how much comes out of it. */
-function TakeCoffee({ stock, takes, pending, coffeeName, onAdd }: TakeCoffeeProps) {
+/** Choose a container, by its QR or from the list. */
+function ChooseContainer({ stock, coffeeName, onChoose, onSample }: ChooseContainerProps) {
   const { t } = useTranslation()
   const { refetch } = useRoastAppStock()
   const [scanning, setScanning] = useState(false)
-  const [code, setCode] = useState('')
-  const [kg, setKg] = useState('')
-
   const usable = stock.containers.filter((c) => containerCoffee(c, stock.lotCoffees))
-  const container = usable.find((c) => c.codigo === code)
-  const leftIn = (c: { codigo: string; gramos: number }) =>
-    c.gramos - takes.reduce((sum, take) => sum + (take.container === c.codigo ? take.grams : 0), 0)
 
   const scanned = async (text: string) => {
     setScanning(false)
@@ -404,26 +440,15 @@ function TakeCoffee({ stock, takes, pending, coffeeName, onAdd }: TakeCoffeeProp
     const containers = data?.enabled ? data.containers : stock.containers
     const match = containers.find((c) => Number(c.codigo.replace(/\D/g, '')) === found.number)
     if (!match) return toast.error(t('box_scan_empty').replace('{code}', `E-${String(found.number).padStart(2, '0')}`))
-    if (!containerCoffee(match, stock.lotCoffees)) return toast.error(t('box_scan_unrelated').replace('{code}', match.codigo))
-    setCode(match.codigo)
+    const coffee = containerCoffee(match, stock.lotCoffees)
+    if (!coffee) return toast.error(t('box_scan_unrelated').replace('{code}', match.codigo))
+    onChoose(match.codigo, coffee)
   }
 
-  const grams = Math.round(Number(kg.replace(',', '.')) * 1000) || 0
-  const left = container ? leftIn(container) : 0
-  const coffeeId = container ? containerCoffee(container, stock.lotCoffees)! : ''
-  // What the pending orders for this coffee still need.
-  const needed = pending
-    .filter((l) => l.inventory_id === coffeeId)
-    .reduce((sum, l) => sum + bagsMissing(l, takes) * bagGrams(l) + gramsToFinish(l, takes), 0)
-
-  const add = () => {
-    onAdd({ id: crypto.randomUUID(), container: code, coffeeId, grams, to: {} })
-    setCode('')
-    setKg('')
+  const choose = (code: string | null) => {
+    const container = usable.find((c) => c.codigo === code)
+    if (container) onChoose(container.codigo, containerCoffee(container, stock.lotCoffees)!)
   }
-
-  const containerLabel = (c: (typeof usable)[number]) =>
-    `${c.codigo} · ${coffeeName(containerCoffee(c, stock.lotCoffees)!)} · ${t('pick_left').replace('{kg}', formatKg(leftIn(c)))}`
 
   return (
     <section className="space-y-4 rounded-2xl border border-warm-roast/10 bg-card p-4">
@@ -433,45 +458,25 @@ function TakeCoffee({ stock, takes, pending, coffeeName, onAdd }: TakeCoffeeProp
       </Button>
       <div className="space-y-1">
         <Label htmlFor="box-container">{t('box_choose')}</Label>
-        <Select value={code || null} onValueChange={(value) => setCode(value ?? '')}>
+        {/* Always empty: what is chosen shows up below. */}
+        <Select value={null} onValueChange={choose}>
           <SelectTrigger id="box-container" className="w-full border-warm-roast/30">
-            <SelectValue placeholder={t('box_choose')}>
-              {container ? containerLabel(container) : undefined}
-            </SelectValue>
+            <SelectValue placeholder={t('box_choose')} />
           </SelectTrigger>
           <SelectContent>
-            {usable.map((c) => <SelectItem key={c.codigo} value={c.codigo}>{containerLabel(c)}</SelectItem>)}
+            {usable.map((c) => (
+              <SelectItem key={c.codigo} value={c.codigo}>
+                {c.codigo} · {coffeeName(containerCoffee(c, stock.lotCoffees)!)} · {t('pick_left').replace('{kg}', formatKg(c.gramos))}
+                {c.primero && ` · ${t('roast_app_use_first')}`}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        {container && (
-          <p className="text-xs text-expresso/60">
-            {t('roast_app_col_roasted')} {formatRoastDates(container.tostado)}
-            {container.primero && ` · ${t('roast_app_use_first')}`}
-          </p>
-        )}
       </div>
-
-      {container && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (grams > 0 && grams <= left) add()
-          }}
-          className="space-y-3"
-        >
-          <div className="space-y-1">
-            <Label htmlFor="box-kg">{t('box_how_much')}</Label>
-            <Input id="box-kg" inputMode="decimal" autoComplete="off" value={kg} onChange={(e) => setKg(e.target.value)} />
-            {grams > left
-              ? <p className="text-sm font-bold text-coffee-fruit">{t('pick_left').replace('{kg}', formatKg(left))}</p>
-              : <p className="text-xs text-expresso/60">{t('box_needed').replace('{kg}', formatKg(needed))}</p>}
-          </div>
-          <Button type="submit" variant="outline" disabled={grams <= 0 || grams > left} className="min-h-11 w-full gap-2">
-            <Plus className="h-4 w-4" />
-            {t('box_take')}
-          </Button>
-        </form>
-      )}
+      <Button variant="outline" onClick={onSample} className="w-full gap-2 max-md:min-h-11">
+        <Coffee className="h-4 w-4" />
+        {t('sample_title')}
+      </Button>
 
       <GenericModal isOpen={scanning} onClose={() => setScanning(false)} title={t('box_scan')} hideFooter>
         {scanning && <QrScanner onRead={scanned} />}
@@ -516,13 +521,17 @@ function PrintPacked({ packed }: { packed: { line: OrderWithCustomer; part: Orde
           {t('box_print_all')}
         </Button>
       )}
-      {packed.map(({ line, part }) => (
-        <section key={part.pedido_id} className="space-y-3 rounded-2xl border border-warm-roast/10 bg-card p-4">
-          <div className="text-sm text-expresso">
-            <h2 className="font-heading text-base">{customerName(line)}</h2>
-            <p>{line.inventory?.item_name ?? '—'} · {optionLabel(PREPARATION_METHODS, line.preparation_method, t)}</p>
-          </div>
-          <StickerPrinting order={line} picking={part} shape={shape} />
+      {byDelivery(packed, ({ line }) => line).map((group) => (
+        <section key={group[0].part.pedido_id} className="space-y-4 rounded-2xl border border-warm-roast/10 bg-card p-4">
+          <h2 className="font-heading text-base text-expresso">{customerName(group[0].line)}</h2>
+          {group.map(({ line, part }) => (
+            <div key={part.pedido_id} className="space-y-2">
+              <p className="text-sm text-expresso">
+                {formatWeight(bagGrams(line))} · {line.inventory?.item_name ?? '—'} · {optionLabel(PREPARATION_METHODS, line.preparation_method, t)}
+              </p>
+              <StickerPrinting order={line} picking={part} shape={shape} />
+            </div>
+          ))}
         </section>
       ))}
       <p className="text-sm text-expresso/70">{t('box_print_later')}</p>

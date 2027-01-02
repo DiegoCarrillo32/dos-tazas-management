@@ -13,12 +13,11 @@ export interface Share {
   finish: number
 }
 
-/** Coffee taken out of a container at once, and the order lines it goes to. */
+/** A container, and the order lines its coffee goes to. */
 export interface Take {
   id: string
   container: string
   coffeeId: string
-  grams: number
   /** Order line id → its share. */
   to: Record<string, Share>
 }
@@ -37,12 +36,12 @@ const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0)
 
 const shareBags = (share?: Share) => (share ? share.bags + (share.start > 0 ? 1 : 0) : 0)
 
-/** Coffee of the take that nobody has yet, by the bags' weight: the scale's few grams don't count here. */
-export const gramsToShare = (take: Take, lines: OrderWithCustomer[]) =>
-  take.grams - sum(Object.entries(take.to).map(([id, share]) => {
-    const line = lines.find((l) => l.id === id)
-    return (line ? share.bags * bagGrams(line) : 0) + share.start + share.finish
-  }))
+const shareGrams = (share: Share, line: OrderWithCustomer) =>
+  (share.grams ?? share.bags * bagGrams(line)) + share.start + share.finish
+
+/** Everything that comes out of the container. */
+export const gramsTaken = (take: Take, lines: OrderWithCustomer[]) =>
+  sum(lines.map((line) => (take.to[line.id] ? shareGrams(take.to[line.id], line) : 0)))
 
 /** Bags the line still needs, besides the ones already given to it here. */
 export const bagsMissing = (line: OrderWithCustomer, takes: Take[]) =>
@@ -85,7 +84,7 @@ export function partsByLine(takes: Take[], lines: OrderWithCustomer[]): { id: st
       const part = parts.get(take.container) ?? { bags: 0, grams: 0, weighed: false }
       parts.set(take.container, {
         bags: part.bags + shareBags(share),
-        grams: part.grams + (share.grams ?? share.bags * bagGrams(line)) + share.start + share.finish,
+        grams: part.grams + shareGrams(share, line),
         weighed: part.weighed || share.grams !== null || share.start > 0 || share.finish > 0,
       })
     }
