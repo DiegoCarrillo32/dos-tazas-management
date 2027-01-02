@@ -105,9 +105,12 @@ function PickedPart({ order, part }: { order: OrderWithCustomer; part: OrderPick
 
 type Shape = 'vertical' | 'horizontal'
 
+/** Bag sizes whose 4x3 sticker goes horizontal unless told otherwise. */
+const HORIZONTAL_BAGS = [340, 1000]
+
 /** How the 4x3 sticker goes on each bag size. This device remembers the last one chosen for it. */
 export function useStickerShapes() {
-  const [saved, setSaved] = useState<Record<string, Shape>>(() => {
+  const [saved, setSaved] = useState<Partial<Record<string, Shape>>>(() => {
     try {
       return JSON.parse(localStorage.getItem('sticker-shapes') ?? '{}')
     } catch {
@@ -115,7 +118,7 @@ export function useStickerShapes() {
     }
   })
   return {
-    shapeFor: (grams: number): Shape => (saved[grams] === 'horizontal' ? 'horizontal' : 'vertical'),
+    shapeFor: (grams: number): Shape => saved[grams] ?? (HORIZONTAL_BAGS.includes(grams) ? 'horizontal' : 'vertical'),
     setShape: (grams: number, shape: Shape) => {
       const next = { ...saved, [grams]: shape }
       localStorage.setItem('sticker-shapes', JSON.stringify(next))
