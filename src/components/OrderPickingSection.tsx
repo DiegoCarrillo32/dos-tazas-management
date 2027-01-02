@@ -129,7 +129,7 @@ export function StickerShape({ grams, value, onChange }: { grams: number; value:
   const label = t('print_shape').replace('{size}', formatWeight(grams))
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
-      <span className="min-w-28 text-sm text-expresso">{label}</span>
+      <span className="min-w-32 text-sm text-expresso">{label}</span>
       {(['vertical', 'horizontal'] as const).map((shape) => (
         <Button
           key={shape}
