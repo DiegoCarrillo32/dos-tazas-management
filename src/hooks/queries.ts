@@ -120,6 +120,7 @@ export function useOrders() {
   return useQuery<OrderWithCustomer[]>({
     queryKey: queryKeys.orders,
     queryFn: () => fetchJson('/api/orders'),
+    refetchInterval: 60_000, // for a screen left open on the board
   })
 }
 
@@ -158,6 +159,7 @@ export function useRoastAppStock() {
   return useQuery<RoastAppStock>({
     queryKey: queryKeys.roastAppStock,
     queryFn: () => fetchJson('/api/roast-app'),
+    staleTime: 60_000, // another service, slow to answer
   })
 }
 
@@ -274,6 +276,7 @@ export function useCreateOrder() {
       return res?.data
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['b2b_orders'] })
       qc.invalidateQueries({ queryKey: queryKeys.orders })
       qc.invalidateQueries({ queryKey: queryKeys.inventory })
     },
@@ -290,6 +293,7 @@ export function useUpdateOrder() {
       return res?.data
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['b2b_orders'] })
       qc.invalidateQueries({ queryKey: queryKeys.orders })
       qc.invalidateQueries({ queryKey: queryKeys.completedOrders })
       qc.invalidateQueries({ queryKey: queryKeys.inventory })
@@ -307,6 +311,7 @@ export function useDeleteOrder() {
       return res?.data
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['b2b_orders'] })
       qc.invalidateQueries({ queryKey: queryKeys.orders })
       qc.invalidateQueries({ queryKey: queryKeys.completedOrders })
       qc.invalidateQueries({ queryKey: queryKeys.inventory })

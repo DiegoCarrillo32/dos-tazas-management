@@ -119,7 +119,7 @@ export function sectionsForRole(userRole: string): NavSection[] {
  * the day actually goes. Everything else stays one tap away behind "More".
  */
 const PRIMARY_BY_ROLE: Record<string, DictionaryKey[]> = {
-  roaster: ["nav_dashboard", "nav_inventory", "nav_b2b", "nav_customers"],
+  roaster: ["nav_dashboard", "nav_inventory", "nav_customers", "nav_history"],
   worker: ["nav_tracker", "nav_settings"],
   partner: ["nav_partner_dashboard", "nav_partner_roasting", "nav_partner_orders"],
 }

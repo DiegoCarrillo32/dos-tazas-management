@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import Image from 'next/image'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -10,6 +11,10 @@ import { KeyRound, Mail } from 'lucide-react'
 import { login } from '@/actions/auth'
 
 export default function LoginPage() {
+  // Whoever signs in next on this device must not see the last account's data.
+  const queryClient = useQueryClient()
+  useEffect(() => queryClient.clear(), [queryClient])
+
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

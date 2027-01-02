@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Pagination } from '@/components/ui/pagination'
 import { ResponsiveList, type ResponsiveListColumn } from '@/components/ui/responsive-list'
 import type { CustomerWithLastPurchase } from '@/types'
+import { normalizeText } from '@/lib/format'
 import { LoadError } from '@/components/LoadError'
 
 export default function CustomersPage() {
@@ -125,12 +126,9 @@ export default function CustomersPage() {
 
   // Filter items
   const filteredItems = items.filter(customer => {
-    const query = searchQuery.toLowerCase()
-    return (
-      customer.full_name?.toLowerCase().includes(query) ||
-      customer.phone?.toLowerCase().includes(query) ||
-      customer.address?.toLowerCase().includes(query)
-    )
+    const query = normalizeText(searchQuery)
+    return [customer.full_name, customer.phone, customer.address]
+      .some((text) => text && normalizeText(text).includes(query))
   })
 
   // Pagination calculations
@@ -178,7 +176,7 @@ export default function CustomersPage() {
             <CardDescription className="text-expresso/60">
               {filteredItems.length === items.length
                 ? `${items.length} total`
-                : `${filteredItems.length} ${t('orders_pending').toLowerCase()} (${items.length} total)`}
+                : `${filteredItems.length} / ${items.length}`}
             </CardDescription>
           </div>
 
