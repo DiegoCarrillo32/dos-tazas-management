@@ -134,20 +134,22 @@ export function StickerShape({ grams, value, onChange }: { grams: number; value:
   const { t } = useTranslation()
   const label = t('print_shape').replace('{size}', formatWeight(grams))
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
-      <span className="min-w-32 text-sm text-expresso">{label}</span>
-      {(['vertical', 'horizontal'] as const).map((shape) => (
-        <Button
-          key={shape}
-          size="sm"
-          variant={value === shape ? 'secondary' : 'outline'}
-          aria-pressed={value === shape}
-          onClick={() => onChange(shape)}
-          className="max-md:min-h-11"
-        >
-          {t(shape === 'vertical' ? 'print_vertical' : 'print_horizontal')}
-        </Button>
-      ))}
+    <div role="group" aria-label={label} className="space-y-1">
+      <span className="text-sm text-expresso">{label}</span>
+      <div className="grid max-w-80 grid-cols-2 gap-2 max-md:max-w-none">
+        {(['vertical', 'horizontal'] as const).map((shape) => (
+          <Button
+            key={shape}
+            size="sm"
+            variant={value === shape ? 'secondary' : 'outline'}
+            aria-pressed={value === shape}
+            onClick={() => onChange(shape)}
+            className="max-md:min-h-11"
+          >
+            {t(shape === 'vertical' ? 'print_vertical' : 'print_horizontal')}
+          </Button>
+        ))}
+      </div>
     </div>
   )
 }
