@@ -6,6 +6,7 @@ export const dictionaries = {
     save: "Save",
     cancel: "Cancel",
     undo: "Undo",
+    common_offline: "No connection. Check whether it was saved before trying again.",
     undone: "Undone.",
     confirm: "Confirm",
     order_next_pick: "Pick",
@@ -977,6 +978,7 @@ export const dictionaries = {
     save: "Guardar",
     cancel: "Cancelar",
     undo: "Deshacer",
+    common_offline: "Sin conexión. Revisá si se guardó antes de intentar otra vez.",
     undone: "Deshecho.",
     confirm: "Confirmar",
     order_next_pick: "Alistar",
@@ -1954,6 +1956,8 @@ export type DictionaryKey = keyof typeof dictionaries.en;
 
 /** Server errors are either one of our keys or a message ready to show. */
 export function errorText(t: (key: DictionaryKey) => string, err: Error, fallback: DictionaryKey): string {
+  // What fetch throws when the request never got an answer.
+  if (err instanceof TypeError) return t('common_offline')
   if (err.message in dictionaries.en) return t(err.message as DictionaryKey)
   return err.message || t(fallback)
 }
