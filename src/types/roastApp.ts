@@ -25,6 +25,8 @@ export interface RoastAppContainer {
 
 export interface RoastAppGreenLot extends RoastAppLotRef {
   gramos: number
+  /** 'ok', or that it's running out. */
+  nivel: string
   de_cliente: boolean
 }
 
@@ -37,6 +39,19 @@ export interface RoastAppPickPart {
   cafe: string | null
   tostado: { desde: string; hasta: string } | null
   batches: { codigo: string; pct: number }[]
+}
+
+/** Coffee taken out as samples, which isn't in any order. */
+export interface RoastAppSample {
+  /** Its id as if it were an order. */
+  id: string
+  partId: number
+  date: string
+  container: string
+  coffee: string | null
+  /** All the samples together. */
+  grams: number
+  bags: number
 }
 
 /** One time something of a line was packed; `orders.picking` keeps them all. */

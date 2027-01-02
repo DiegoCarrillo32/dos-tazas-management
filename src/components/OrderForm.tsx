@@ -24,13 +24,14 @@ import { FormCard } from "@/components/ui/form-card";
 import { GenericModal } from "@/components/ui/GenericModal";
 import type { CustomerRecord, FulfillmentStatus, OrderInsertParams, OrderWithCustomer, InventoryRecord, UserSettingsRecord } from "@/types";
 import { useTranslation } from "@/i18n/LanguageProvider";
-import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders, useRoastAppStock } from '@/hooks/queries';
+import { useCreateOrder, useUpdateOrder, usePartners, usePartnerPricing, useBagTypes, useCustomerOrders, useOrders, useRoastAppStock } from '@/hooks/queries';
 import { errorText, type DictionaryKey } from "@/i18n/dictionaries";
 import { toast } from "sonner";
 import { formatBags, formatCurrency, formatKg, formatWeight, normalizeText } from "@/lib/format";
 import { BAG_SIZES, optionLabel, PREPARATION_METHODS, ROAST_LEVELS } from "@/config/orderOptions";
 import { roastLossPercentage as calculateRoastLossPercentage } from "@/utils/calculations";
 import { containersFor } from "@/utils/picking";
+import { groupDeliveries } from "@/utils/deliveries";
 import { distinctOrders, type RepeatableOrder } from "@/utils/repeatOrders";
 
 
@@ -145,7 +146,7 @@ export function OrderForm({
   // The order stores the total grams; the form asks for one bag's.
   const [bagCount, setBagCount] = useState(String(initialData?.bag_count || 1));
   const [bagSize, setBagSize] = useState(
-    initialData ? String(Math.round(initialData.amount_grams / (initialData.bag_count || 1))) : ""
+    initialData?.amount_grams ? String(Math.round(initialData.amount_grams / (initialData.bag_count || 1))) : ""
   );
   const setBags = (size: string, count: string) => {
     setBagSize(size);
@@ -175,6 +176,14 @@ export function OrderForm({
   const isShort = isUnpacked && selectedRoasted !== null && Number(watchedAmountGrams) > selectedRoasted;
 
   // --- Repeat an earlier order ----------------------------------------------
+  // The customer may be waiting for something else, and get it all at once.
+  const { data: openOrders } = useOrders();
+  const [joinTo, setJoinTo] = useState<string | null>(null);
+  const waiting = isB2B || initialData?.id || joins || !watch('customer_id')
+    ? []
+    : groupDeliveries((openOrders ?? []).filter((o) => o.customer_id === watch('customer_id'))).filter((d) => d.status !== 'delivered');
+  const joined = waiting.find((d) => d.id === joinTo);
+
   const { data: customerOrders } = useCustomerOrders(isB2B || initialData?.id ? '' : watch('customer_id'));
   const repeatable = distinctOrders(customerOrders ?? []);
   const [repeatedId, setRepeatedId] = useState<string | null>(null);
@@ -255,7 +264,7 @@ export function OrderForm({
       );
     } else {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      createMutation.mutate({ ...payload, delivery_id: joins?.id } as any, {
+      createMutation.mutate({ ...payload, delivery_id: joins?.id ?? joined?.lines[0].id } as any, {
         onSuccess: onMutationSuccess,
         onError: onMutationError,
       });
@@ -409,6 +418,28 @@ export function OrderForm({
               </div>
             </div>
           </div>
+        )}
+
+        {waiting.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-bold text-expresso">{t('order_form_together')}</legend>
+            <div className="flex flex-col gap-2">
+              {[undefined, ...waiting].map((delivery) => (
+                <Button
+                  key={delivery?.id ?? 'apart'}
+                  type="button"
+                  variant={joined === delivery ? 'secondary' : 'outline'}
+                  aria-pressed={joined === delivery}
+                  onClick={() => setJoinTo(delivery?.id ?? null)}
+                  className="h-auto justify-start whitespace-normal py-2 text-left max-md:min-h-11"
+                >
+                  {delivery
+                    ? `${t('order_form_join')} ${delivery.lines.map((l) => `${formatBags(l)} ${l.inventory?.item_name ?? ''}`.trim()).join(' + ')}`
+                    : t('order_form_apart')}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
         )}
 
         {repeatable.length > 0 && (

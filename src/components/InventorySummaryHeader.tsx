@@ -1,9 +1,10 @@
 'use client'
 
-import { useAllGreenCoffeeLots } from '@/hooks/queries'
+import { useAllGreenCoffeeLots, useRoastAppStock } from '@/hooks/queries'
 import { Package, TrendingDown, AlertTriangle, Leaf } from 'lucide-react'
 import { useTranslation } from '@/i18n/LanguageProvider'
 import type { InventoryRecord } from '@/types'
+import { greenStock } from '@/utils/greenStock'
 
 interface InventorySummaryHeaderProps {
   items: InventoryRecord[]
@@ -12,15 +13,18 @@ interface InventorySummaryHeaderProps {
 export function InventorySummaryHeader({ items }: InventorySummaryHeaderProps) {
   const { t } = useTranslation()
   const { data: allLots } = useAllGreenCoffeeLots()
+  const { data: roastApp } = useRoastAppStock()
+  const roastAppLots = roastApp?.enabled ? roastApp.greenLots.filter((l) => !l.de_cliente) : null
 
   const greenCoffeeItems = items.filter(i => i.category === 'green_coffee')
 
   const totalKg = allLots?.reduce((sum, l) => sum + (l.quantity_kg || 0), 0) ?? 0
   const shippedKg = allLots?.reduce((sum, l) => sum + (l.quantity_shipped_kg || 0), 0) ?? 0
-  const availableKg = totalKg - shippedKg
+  const availableKg = roastAppLots ? roastAppLots.reduce((sum, l) => sum + l.gramos, 0) / 1000 : totalKg - shippedKg
 
   // Count items where available kg (across all their lots) is below the item's threshold
   const lowStockCount = (() => {
+    if (roastAppLots) return greenCoffeeItems.filter((item) => greenStock(item, roastApp).low).length
     if (!allLots) return 0
     return greenCoffeeItems.filter(item => {
       const itemLots = allLots.filter(l => l.inventory_id === item.id)
@@ -31,7 +35,7 @@ export function InventorySummaryHeader({ items }: InventorySummaryHeaderProps) {
     }).length
   })()
 
-  const totalLots = allLots?.length ?? 0
+  const totalLots = (roastAppLots ?? allLots)?.length ?? 0
 
   const stats = [
     {
@@ -50,11 +54,12 @@ export function InventorySummaryHeader({ items }: InventorySummaryHeaderProps) {
     },
     {
       label: t('inv_summary_available'),
-      value: `${availableKg.toFixed(1)} kg`,
+      // Nothing rather than our own count while the roasting app doesn't answer.
+      value: roastApp ? `${availableKg.toFixed(1)} kg` : '—',
       icon: TrendingDown,
       color: 'text-expresso',
       bg: 'bg-warm-roast/5',
-      sub: totalKg > 0 ? t('inv_summary_of_total').replace('{total}', totalKg.toFixed(1)) : undefined,
+      sub: !roastAppLots && totalKg > 0 ? t('inv_summary_of_total').replace('{total}', totalKg.toFixed(1)) : undefined,
     },
     {
       label: t('inv_summary_low_stock'),

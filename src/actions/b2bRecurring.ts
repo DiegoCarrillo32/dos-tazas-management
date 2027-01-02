@@ -6,6 +6,7 @@ import { B2BRecurringOrderRecord, OrderRecord } from '@/types'
 import { authActionClient } from '@/lib/safe-action'
 import { findOrCreateB2BCustomer } from '@/utils/b2bCustomer'
 import { calculateOrderCosts, calculateRawGrams, roastLossPercentage } from '@/utils/calculations'
+import { roastAppKey } from '@/lib/roastApp'
 import { fetchSettings } from '@/actions/settings'
 import { z } from 'zod'
 
@@ -177,8 +178,8 @@ export const confirmOrderFromTemplate = authActionClient
     companyName: recurringOrder.partner.company_name,
   })
 
-  // 4. Mirror createOrder: deduct green coffee and persist the cost breakdown,
-  // otherwise generated orders show no cost and inventory silently drifts.
+  // 4. Mirror createOrder: persist the cost breakdown and, unless the roasting
+  // app counts it, deduct the green coffee.
   const settings = await fetchSettings()
   const bagCount = recurringOrder.bag_count ?? 1
 
@@ -243,7 +244,7 @@ export const confirmOrderFromTemplate = authActionClient
   }
 
   // Deduct stock only once the order exists; undo the order if that fails.
-  if (rawGramsUsed) {
+  if (rawGramsUsed && !roastAppKey(user.id)) {
     const { error: stockError } = await supabase.rpc('adjust_stock', {
       p_inventory_id: recurringOrder.inventory_id,
       p_delta: -rawGramsUsed,
