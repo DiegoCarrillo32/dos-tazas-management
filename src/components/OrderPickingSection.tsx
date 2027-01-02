@@ -172,6 +172,7 @@ function PickForm({ order, containers, onCancel, onSuccess }: PickOrderFormProps
                 </div>
                 <p className="text-xs text-expresso/60">
                   {t('roast_app_col_roasted')} {formatRoastDates(c.tostado)}
+                  {c.sin_batch_pct > 0 && ` · ${t('roast_app_no_batch').replace('{pct}', String(c.sin_batch_pct))}`}
                   {c.primero && ` · ${t('roast_app_use_first')}`}
                 </p>
               </div>

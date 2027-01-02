@@ -38,6 +38,9 @@ export function RoastAppStock() {
       cell: (c) => (
         <span className="inline-flex flex-wrap items-center gap-2">
           {c.codigo}
+          {c.sin_batch_pct > 0 && (
+            <StatusBadge tone="neutral">{t('roast_app_no_batch').replace('{pct}', String(c.sin_batch_pct))}</StatusBadge>
+          )}
           {c.primero && <StatusBadge tone="warning">{t('roast_app_use_first')}</StatusBadge>}
           {c.de_cliente && <StatusBadge tone="neutral">{t('roast_app_customer_coffee')}</StatusBadge>}
         </span>

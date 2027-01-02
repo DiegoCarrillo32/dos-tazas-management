@@ -50,7 +50,7 @@ export function containersFor(
 ): RoastAppContainer[] {
   return containers
     .filter((c) =>
-      !c.de_cliente && c.gramos > 0 && c.lotes.length > 0 &&
+      !c.de_cliente && !c.sin_identificar && c.gramos > 0 && c.lotes.length > 0 &&
       c.lotes.every((l) => lotCoffees[l.codigo] && lotCoffees[l.codigo] === inventoryId)
     )
     .sort((a, b) => Number(b.primero) - Number(a.primero))
